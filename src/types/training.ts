@@ -18,6 +18,8 @@ export interface RuleViolation {
   actualAngle: number;
   /** 目标区间 */
   targetRange: [number, number];
+  /** 实际判定的三个关键点索引（已按检测边解析），供画布高亮 */
+  triple?: [number, number, number];
   /** 时间戳（performance.now()，ms） */
   timestampMs: number;
 }

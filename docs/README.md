@@ -14,6 +14,11 @@
 | `generators/extract_manual83.py` | 手册 DOCX → `data/manual83.json` |
 | `generators/gen_library2.py` | `data/manual83.json` → `src/exercises/library2.generated.ts` + 本清单 |
 | `generators/gen_library.py` | 第一批生成器（71 动作） |
+| `data/actions-config.json` | 由 `scripts/export-config.mjs` 导出的完整配置（供标定脚本读取） |
+| `calibration/demo-calibration.md` | 演示窗口标定报告：145 个动作的角度实测分布与判定 |
+| `calibration/proposals.json` | 建议调整的区间（待审核，未应用） |
+| `generators/calibrate_demo.py` | 标定主程序：录屏演示窗口 → 姿态 → 角度分布 → 判定 |
+| `generators/make_calibration_proposal.py` | 标定结果 → 区间调整提案（带置信度门槛） |
 
 ## 重新生成
 
@@ -28,6 +33,22 @@ python docs/generators/gen_library2.py
 ```
 
 生成后应重新执行 `npm run typecheck` 与 `node tests/run-tests.mjs`，确认配置仍满足不变量。
+
+## 标定
+
+```bash
+# 1. 导出当前配置（标定脚本读这份）
+node scripts/export-config.mjs > docs/data/actions-config.json
+
+# 2. 对录屏（或真人样本目录）跑标定
+python docs/generators/calibrate_demo.py   --config docs/data/actions-config.json   --videos D:/document --out ../reports/calibration --samples 24
+
+# 3. 生成区间调整提案（不自动改配置）
+python docs/generators/make_calibration_proposal.py
+```
+
+标定会按计数状态机筛选目标阶段、按可见度选边，与网页端同口径。
+结果只作测量与提案；区间未应用，原因是演示模型不等于真人样本。
 
 ## 数据口径
 

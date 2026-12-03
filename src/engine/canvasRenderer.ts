@@ -50,9 +50,15 @@ export class CanvasRenderer {
     for (const v of violations) {
       const rule = config.rules.find((r) => r.id === v.ruleId);
       if (rule) {
-        highlight.add(rule.triple.a);
-        highlight.add(rule.triple.b);
-        highlight.add(rule.triple.c);
+        // 优先用违规记录里按检测边解析过的索引，单侧动作才标得对
+        const t: [number, number, number] = v.triple ?? [
+          rule.triple.a,
+          rule.triple.b,
+          'c' in rule.triple ? rule.triple.c : rule.triple.b,
+        ];
+        highlight.add(t[0]);
+        highlight.add(t[1]);
+        highlight.add(t[2]);
       }
     }
 

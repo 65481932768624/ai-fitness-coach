@@ -60,8 +60,12 @@ export type RuleMetric =
   /** 两点水平距离百分比，用于膝内扣、双膝间距 */
   | 'hDist';
 
-/** 配置驱动计数器关节点选择 */
-export type CounterSide = 'left' | 'right' | 'alternate';
+/**
+ * 检测边。
+ * - left / right：固定读某一侧
+ * - auto：按两侧关键点可见度自动选择（单侧动作必须用这个或指定边）
+ */
+export type CounterSide = 'left' | 'right' | 'auto';
 
 /** 肘屈伸动作的阶段角度（度），完整行程由配置给出 */
 export interface ExerciseMotionProfile {
@@ -124,6 +128,17 @@ export interface JointTriple {
   c: LandmarkIndex;
 }
 
+/** 两点组合：供躯干倾角（vAngle）与水平距离（hDist）使用 */
+export interface JointPair {
+  /** 起点 */
+  a: LandmarkIndex;
+  /** 终点 */
+  b: LandmarkIndex;
+}
+
+/** 规则可用的关键点组合：三点夹角或两点度量 */
+export type JointPoints = JointTriple | JointPair;
+
 /** 状态机阶段名（字符串标识，各动作自定义） */
 export type ExercisePhase = string;
 
@@ -133,8 +148,8 @@ export interface JointRule {
   id: string;
   /** 规则中文名，如 '下蹲深度' */
   label: string;
-  /** 参与计算的三点 */
-  triple: JointTriple;
+  /** 参与计算的关键点（三点夹角用 JointTriple，两点度量用 JointPair） */
+  triple: JointPoints;
   /** 标准夹角区间 [下限, 上限]（度，闭区间） */
   targetRange: [number, number];
   /** 角度低于下限时的提示文案 */
@@ -238,6 +253,11 @@ export interface ExerciseConfig {
   guidance?: ExerciseGuidance;
   /** 动作族，便于复用演示与判定模板 */
   family?: ExerciseFamily;
+  /**
+   * 检测边：left / right 固定；auto 按两侧关键点可见度自动选择（默认）。
+   * 单侧动作必须用 auto 或指定边，否则会测到静止的另一侧。
+   */
+  side?: CounterSide;
   /** 肘屈伸计数的角度模板；省略时使用 repCounter */
   motion?: ExerciseMotionProfile;
 

@@ -59,6 +59,7 @@ export function buildExercise(entry: LibraryEntry): ExerciseConfig {
       source: { video: entry.sourceVideo, number: entry.sourceNumber },
     },
     family: entry.family,
+    side: entry.motion?.side ?? 'auto',
     mode: entry.mode,
     rules: entry.rules,
     repCounter: entry.repCounter ?? null,

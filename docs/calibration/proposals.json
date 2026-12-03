@@ -1,0 +1,4898 @@
+[
+  {
+    "actionId": "machine-seated-press",
+    "actionName": "器械坐姿推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      150
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 25.2,
+      "p10": 27.4,
+      "p50": 59.8,
+      "p90": 101.5,
+      "max": 117.4,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "machine-seated-press",
+    "actionName": "器械坐姿推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      33,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 25.2,
+      "p10": 27.4,
+      "p50": 59.8,
+      "p90": 101.5,
+      "max": 117.4,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "machine-seated-press",
+    "actionName": "器械坐姿推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      10,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.2,
+      "p10": 3.5,
+      "p50": 32.9,
+      "p90": 59.4,
+      "max": 67.2,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "hammer-incline-press",
+    "actionName": "悍马上斜推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      165
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 0.9,
+      "p10": 2.4,
+      "p50": 14.2,
+      "p90": 47.5,
+      "max": 163.2,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "hammer-incline-press",
+    "actionName": "悍马上斜推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      9,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.9,
+      "p10": 2.4,
+      "p50": 14.2,
+      "p90": 47.5,
+      "max": 163.2,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "hammer-incline-press",
+    "actionName": "悍马上斜推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      13,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 5.2,
+      "p10": 21.2,
+      "p50": 60.8,
+      "p90": 102.3,
+      "max": 146.1,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "hammer-decline-press",
+    "actionName": "悍马下斜推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      150
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 11.8,
+      "p10": 13.4,
+      "p50": 50.1,
+      "p90": 132.5,
+      "max": 145.2,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "hammer-decline-press",
+    "actionName": "悍马下斜推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      20,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 11.8,
+      "p10": 13.4,
+      "p50": 50.1,
+      "p90": 132.5,
+      "max": 145.2,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "hammer-decline-press",
+    "actionName": "悍马下斜推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      11,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.8,
+      "p10": 6.6,
+      "p50": 41.5,
+      "p90": 90.9,
+      "max": 111.0,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "chest-dip",
+    "actionName": "双杠臂屈伸（胸主导）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      63,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 54.6,
+      "p10": 81.8,
+      "p50": 124.2,
+      "p90": 147.7,
+      "max": 166.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "chest-dip",
+    "actionName": "双杠臂屈伸（胸主导）",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      168
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 54.6,
+      "p10": 81.8,
+      "p50": 124.2,
+      "p90": 147.7,
+      "max": 166.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "chest-dip",
+    "actionName": "双杠臂屈伸（胸主导）",
+    "ruleId": "body-line",
+    "label": "身体直线",
+    "configured": [
+      160,
+      180
+    ],
+    "proposed": [
+      160,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 11.4,
+      "p10": 129.6,
+      "p50": 163.7,
+      "p90": 173.6,
+      "max": 176.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "triceps-dip",
+    "actionName": "双杠臂屈伸（三头主导）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      22,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 13.6,
+      "p10": 77.4,
+      "p50": 134.4,
+      "p90": 165.1,
+      "max": 171.0,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "triceps-dip",
+    "actionName": "双杠臂屈伸（三头主导）",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      173
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 13.6,
+      "p10": 77.4,
+      "p50": 134.4,
+      "p90": 165.1,
+      "max": 171.0,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-seated-press-b",
+    "actionName": "坐姿器械推胸（重复拍摄）",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      150
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 4.3,
+      "p10": 8.1,
+      "p50": 30.4,
+      "p90": 104.5,
+      "max": 113.7,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "machine-seated-press-b",
+    "actionName": "坐姿器械推胸（重复拍摄）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      12,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 4.3,
+      "p10": 8.1,
+      "p50": 30.4,
+      "p90": 104.5,
+      "max": 113.7,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "machine-seated-press-b",
+    "actionName": "坐姿器械推胸（重复拍摄）",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      9,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.7,
+      "p10": 8.7,
+      "p50": 63.3,
+      "p90": 81.0,
+      "max": 84.8,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "machine-decline-press",
+    "actionName": "器械下斜推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      171
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 8.6,
+      "p10": 18.8,
+      "p50": 42.2,
+      "p90": 162.8,
+      "max": 169.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-decline-press",
+    "actionName": "器械下斜推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      17,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 8.6,
+      "p10": 18.8,
+      "p50": 42.2,
+      "p90": 162.8,
+      "max": 169.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-decline-press",
+    "actionName": "器械下斜推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      8,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.4,
+      "p10": 6.0,
+      "p50": 37.3,
+      "p90": 78.7,
+      "max": 102.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "lying-decline-press",
+    "actionName": "仰卧下斜推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      150
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 0.3,
+      "p10": 2.5,
+      "p50": 25.2,
+      "p90": 52.4,
+      "max": 77.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "lying-decline-press",
+    "actionName": "仰卧下斜推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      8,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.3,
+      "p10": 2.5,
+      "p50": 25.2,
+      "p90": 52.4,
+      "max": 77.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "lying-decline-press",
+    "actionName": "仰卧下斜推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      9,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 1.3,
+      "p10": 45.0,
+      "p50": 71.7,
+      "p90": 107.0,
+      "max": 125.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "plate-loaded-press",
+    "actionName": "挂片卧推",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      158
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 8.1,
+      "p10": 10.5,
+      "p50": 35.9,
+      "p90": 121.4,
+      "max": 156.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "plate-loaded-press",
+    "actionName": "挂片卧推",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      16,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 8.1,
+      "p10": 10.5,
+      "p50": 35.9,
+      "p90": 121.4,
+      "max": 156.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "plate-loaded-press",
+    "actionName": "挂片卧推",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      18,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 10.4,
+      "p10": 28.9,
+      "p50": 52.5,
+      "p90": 93.9,
+      "max": 102.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "db-press",
+    "actionName": "哑铃推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      164
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 34.5,
+      "p10": 43.1,
+      "p50": 115.2,
+      "p90": 154.4,
+      "max": 162.5,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-press",
+    "actionName": "哑铃推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      42,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 34.5,
+      "p10": 43.1,
+      "p50": 115.2,
+      "p90": 154.4,
+      "max": 162.5,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-press",
+    "actionName": "哑铃推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      8,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.1,
+      "p10": 24.9,
+      "p50": 88.5,
+      "p90": 128.4,
+      "max": 177.7,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-incline-press",
+    "actionName": "上斜哑铃推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      162
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 9.5,
+      "p10": 11.8,
+      "p50": 74.0,
+      "p90": 148.4,
+      "max": 160.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "db-incline-press",
+    "actionName": "上斜哑铃推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      18,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 9.5,
+      "p10": 11.8,
+      "p50": 74.0,
+      "p90": 148.4,
+      "max": 160.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "db-incline-press",
+    "actionName": "上斜哑铃推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      13,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 5.3,
+      "p10": 32.5,
+      "p50": 91.0,
+      "p90": 163.3,
+      "max": 177.6,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "db-hammer-press",
+    "actionName": "锤式哑铃推胸",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 4.9,
+      "p10": 49.4,
+      "p50": 123.9,
+      "p90": 174.9,
+      "max": 177.1,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "db-hammer-press",
+    "actionName": "锤式哑铃推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      13,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 4.9,
+      "p10": 49.4,
+      "p50": 123.9,
+      "p90": 174.9,
+      "max": 177.1,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "db-hammer-press",
+    "actionName": "锤式哑铃推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      11,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.8,
+      "p10": 11.3,
+      "p50": 52.7,
+      "p90": 78.0,
+      "max": 109.2,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "db-pullover",
+    "actionName": "仰卧哑铃上提",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 23.3,
+      "p10": 74.7,
+      "p50": 144.4,
+      "p90": 173.0,
+      "max": 177.6,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-pullover",
+    "actionName": "仰卧哑铃上提",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      31,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 23.3,
+      "p10": 74.7,
+      "p50": 144.4,
+      "p90": 173.0,
+      "max": 177.6,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-pullover",
+    "actionName": "仰卧哑铃上提",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      19,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 11.2,
+      "p10": 31.1,
+      "p50": 87.3,
+      "p90": 132.5,
+      "max": 154.3,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "smith-incline-press",
+    "actionName": "史密斯上斜推胸",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      30,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 21.6,
+      "p10": 35.7,
+      "p50": 73.1,
+      "p90": 153.7,
+      "max": 169.9,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "smith-incline-press",
+    "actionName": "史密斯上斜推胸",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      14,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 6.0,
+      "p10": 10.5,
+      "p50": 84.7,
+      "p90": 172.8,
+      "max": 173.5,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "diamond-pushup",
+    "actionName": "钻石俯卧撑",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      19,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 11.4,
+      "p10": 81.9,
+      "p50": 109.9,
+      "p90": 146.3,
+      "max": 151.7,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "close-pushup",
+    "actionName": "窄距俯卧撑",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      54,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 46.1,
+      "p10": 49.3,
+      "p50": 138.5,
+      "p90": 164.2,
+      "max": 173.0,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "decline-pushup",
+    "actionName": "下斜俯卧撑",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      95,
+      100
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 87.0,
+      "p10": 100.3,
+      "p50": 118.8,
+      "p90": 133.7,
+      "max": 141.1,
+      "n": 24
+    }
+  },
+  {
+    "actionId": "knee-pushup",
+    "actionName": "跪姿俯卧撑",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      95,
+      100
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 124.7,
+      "p10": 131.5,
+      "p50": 154.5,
+      "p90": 176.7,
+      "max": 178.7,
+      "n": 24
+    }
+  },
+  {
+    "actionId": "incline-pushup",
+    "actionName": "上斜俯卧撑",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      95,
+      100
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 113.6,
+      "p10": 118.3,
+      "p50": 139.2,
+      "p90": 151.4,
+      "max": 158.2,
+      "n": 25
+    }
+  },
+  {
+    "actionId": "wide-pulldown",
+    "actionName": "宽距高位下拉",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      150,
+      178
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 22.3,
+      "p10": 36.0,
+      "p50": 82.7,
+      "p90": 106.0,
+      "max": 149.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "wide-pulldown",
+    "actionName": "宽距高位下拉",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      40,
+      95
+    ],
+    "proposed": [
+      30,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 22.3,
+      "p10": 36.0,
+      "p50": 82.7,
+      "p90": 106.0,
+      "max": 149.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "close-pulldown",
+    "actionName": "窄距高位下拉",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      150,
+      178
+    ],
+    "proposed": [
+      150,
+      165
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 36.5,
+      "p10": 63.6,
+      "p50": 91.9,
+      "p90": 120.5,
+      "max": 162.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "close-pulldown",
+    "actionName": "窄距高位下拉",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      40,
+      95
+    ],
+    "proposed": [
+      44,
+      95
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 36.5,
+      "p10": 63.6,
+      "p50": 91.9,
+      "p90": 120.5,
+      "max": 162.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "seated-wide-row",
+    "actionName": "坐姿划船（宽距）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 93.8,
+      "p10": 108.8,
+      "p50": 140.7,
+      "p90": 153.2,
+      "max": 155.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "seated-wide-row",
+    "actionName": "坐姿划船（宽距）",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      53,
+      70
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 44.9,
+      "p10": 56.2,
+      "p50": 78.2,
+      "p90": 83.9,
+      "max": 84.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-pulldown",
+    "actionName": "器械高位下拉",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      150,
+      178
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 63.2,
+      "p10": 65.4,
+      "p50": 86.0,
+      "p90": 147.8,
+      "max": 149.3,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "machine-pulldown",
+    "actionName": "器械高位下拉",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      40,
+      95
+    ],
+    "proposed": [
+      71,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 63.2,
+      "p10": 65.4,
+      "p50": 86.0,
+      "p90": 147.8,
+      "max": 149.3,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "plate-row",
+    "actionName": "挂片划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      25,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 16.9,
+      "p10": 61.1,
+      "p50": 125.3,
+      "p90": 166.7,
+      "max": 179.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "plate-row",
+    "actionName": "挂片划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 69.1,
+      "p10": 77.0,
+      "p50": 96.8,
+      "p90": 109.2,
+      "max": 112.7,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "hammer-one-arm-row",
+    "actionName": "悍马划船（单侧）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 84.6,
+      "p10": 89.0,
+      "p50": 101.1,
+      "p90": 158.1,
+      "max": 159.1,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "hammer-one-arm-row",
+    "actionName": "悍马划船（单侧）",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      54,
+      70
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 45.9,
+      "p10": 48.4,
+      "p50": 59.1,
+      "p90": 85.0,
+      "max": 111.1,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "hammer-reverse-pulldown",
+    "actionName": "悍马反手高位下拉",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      40,
+      95
+    ],
+    "proposed": [
+      71,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 62.8,
+      "p10": 67.3,
+      "p50": 113.8,
+      "p90": 161.9,
+      "max": 175.8,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "hammer-one-arm-pulldown",
+    "actionName": "悍马单臂高位下拉",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      150,
+      178
+    ],
+    "proposed": [
+      150,
+      175
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 35.6,
+      "p10": 121.9,
+      "p50": 148.4,
+      "p90": 160.0,
+      "max": 173.3,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "hammer-one-arm-pulldown",
+    "actionName": "悍马单臂高位下拉",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      40,
+      95
+    ],
+    "proposed": [
+      44,
+      95
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 35.6,
+      "p10": 121.9,
+      "p50": 148.4,
+      "p90": 160.0,
+      "max": 173.3,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "hammer-bent-row",
+    "actionName": "悍马俯身划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      36,
+      95
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 28.3,
+      "p10": 83.9,
+      "p50": 144.5,
+      "p90": 168.1,
+      "max": 169.1,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "hammer-bent-row",
+    "actionName": "悍马俯身划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 65.8,
+      "p10": 73.7,
+      "p50": 94.9,
+      "p90": 147.6,
+      "max": 163.2,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "machine-row",
+    "actionName": "器械坐姿划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      11,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 3.0,
+      "p10": 9.3,
+      "p50": 111.1,
+      "p90": 148.2,
+      "max": 174.1,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "machine-row",
+    "actionName": "器械坐姿划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      54,
+      70
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 46.0,
+      "p10": 50.9,
+      "p50": 107.8,
+      "p90": 135.8,
+      "max": 151.8,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "t-bar-wide-row",
+    "actionName": "器械T杆划船（宽距）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      10,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.1,
+      "p10": 86.5,
+      "p50": 152.8,
+      "p90": 177.7,
+      "max": 179.2,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "t-bar-wide-row",
+    "actionName": "器械T杆划船（宽距）",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 96.8,
+      "p10": 105.8,
+      "p50": 140.0,
+      "p90": 160.8,
+      "max": 173.5,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "nautilus-pullover",
+    "actionName": "鹦鹉螺",
+    "ruleId": "elbow-hold",
+    "label": "肘部微曲",
+    "configured": [
+      160,
+      178
+    ],
+    "proposed": [
+      160,
+      170
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 16.0,
+      "p10": 30.4,
+      "p50": 71.2,
+      "p90": 126.7,
+      "max": 168.4,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "seal-row",
+    "actionName": "海豹划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      28,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 19.7,
+      "p10": 91.5,
+      "p50": 130.1,
+      "p90": 173.9,
+      "max": 179.8,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "seal-row",
+    "actionName": "海豹划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 111.3,
+      "p10": 148.9,
+      "p50": 157.5,
+      "p90": 175.7,
+      "max": 179.0,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "back-extension",
+    "actionName": "山羊挺身（练背）",
+    "ruleId": "lockout",
+    "label": "顶端微曲",
+    "configured": [
+      145,
+      172
+    ],
+    "proposed": [
+      145,
+      177
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 21.1,
+      "p10": 28.0,
+      "p50": 135.7,
+      "p90": 174.6,
+      "max": 175.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "back-extension",
+    "actionName": "山羊挺身（练背）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      29,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 21.1,
+      "p10": 28.0,
+      "p50": 135.7,
+      "p90": 174.6,
+      "max": 175.1,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "back-extension",
+    "actionName": "山羊挺身（练背）",
+    "ruleId": "arm-angle",
+    "label": "大臂夹角",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      25,
+      75
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 16.7,
+      "p10": 33.9,
+      "p50": 68.3,
+      "p90": 118.5,
+      "max": 141.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "t-bar-close-row",
+    "actionName": "器械T杆划船（窄距）",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      86,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 78.1,
+      "p10": 109.5,
+      "p50": 131.2,
+      "p90": 164.6,
+      "max": 175.3,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "t-bar-close-row",
+    "actionName": "器械T杆划船（窄距）",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 140.3,
+      "p10": 146.5,
+      "p50": 152.8,
+      "p90": 172.0,
+      "max": 178.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "db-bent-row",
+    "actionName": "俯身哑铃划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      18,
+      95
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 10.3,
+      "p10": 72.8,
+      "p50": 146.0,
+      "p90": 172.1,
+      "max": 175.3,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-bent-row",
+    "actionName": "俯身哑铃划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      37,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 29.2,
+      "p10": 39.0,
+      "p50": 89.8,
+      "p90": 152.1,
+      "max": 164.6,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-one-arm-row",
+    "actionName": "单臂哑铃划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 104.5,
+      "p10": 129.9,
+      "p50": 153.9,
+      "p90": 161.1,
+      "max": 161.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "db-one-arm-row",
+    "actionName": "单臂哑铃划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 68.4,
+      "p10": 76.0,
+      "p50": 102.4,
+      "p90": 120.6,
+      "max": 127.5,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "t-bar-wide-row-v2",
+    "actionName": "宽距T杆划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 134.0,
+      "p10": 146.3,
+      "p50": 172.2,
+      "p90": 178.4,
+      "max": 179.4,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "t-bar-wide-row-v2",
+    "actionName": "宽距T杆划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 63.1,
+      "p10": 86.1,
+      "p50": 97.4,
+      "p90": 111.3,
+      "max": 114.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "t-bar-close-row-v2",
+    "actionName": "窄距T杆划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 100.2,
+      "p10": 105.6,
+      "p50": 150.3,
+      "p90": 170.0,
+      "max": 174.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "t-bar-close-row-v2",
+    "actionName": "窄距T杆划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      32,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 23.8,
+      "p10": 64.7,
+      "p50": 79.8,
+      "p90": 96.0,
+      "max": 96.8,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "bench-bb-row",
+    "actionName": "上斜凳杠铃划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 126.1,
+      "p10": 137.1,
+      "p50": 156.0,
+      "p90": 174.1,
+      "max": 176.7,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "bench-bb-row",
+    "actionName": "上斜凳杠铃划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 103.2,
+      "p10": 110.1,
+      "p50": 114.0,
+      "p90": 119.3,
+      "max": 132.2,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "straight-arm-pushdown",
+    "actionName": "直臂下压",
+    "ruleId": "elbow-hold",
+    "label": "肘部微曲",
+    "configured": [
+      160,
+      178
+    ],
+    "proposed": [
+      160,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 43.6,
+      "p10": 89.3,
+      "p50": 142.9,
+      "p90": 172.6,
+      "max": 179.7,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "cable-one-arm-row",
+    "actionName": "上斜凳绳索单臂划船",
+    "ruleId": "bottom-depth",
+    "label": "下放深度",
+    "configured": [
+      35,
+      95
+    ],
+    "proposed": [
+      90,
+      95
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 115.9,
+      "p10": 120.4,
+      "p50": 137.8,
+      "p90": 159.7,
+      "max": 161.8,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "cable-one-arm-row",
+    "actionName": "上斜凳绳索单臂划船",
+    "ruleId": "torso-lean",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 78.7,
+      "p10": 78.8,
+      "p50": 85.3,
+      "p90": 88.4,
+      "max": 90.1,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "cable-pushdown",
+    "actionName": "绳索直臂下压",
+    "ruleId": "elbow-hold",
+    "label": "肘部微曲",
+    "configured": [
+      160,
+      178
+    ],
+    "proposed": [
+      160,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 127.0,
+      "p10": 138.0,
+      "p50": 160.6,
+      "p90": 172.1,
+      "max": 179.5,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "leg-extension",
+    "actionName": "坐姿腿屈伸",
+    "ruleId": "knee-extend",
+    "label": "伸膝幅度",
+    "configured": [
+      155,
+      175
+    ],
+    "proposed": [
+      155,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 86.2,
+      "p10": 103.9,
+      "p50": 142.0,
+      "p90": 165.2,
+      "max": 175.5,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "leg-extension",
+    "actionName": "坐姿腿屈伸",
+    "ruleId": "knee-return",
+    "label": "回落幅度",
+    "configured": [
+      80,
+      110
+    ],
+    "proposed": [
+      94,
+      110
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 86.2,
+      "p10": 90.8,
+      "p50": 102.9,
+      "p90": 105.3,
+      "max": 105.8,
+      "n": 4
+    }
+  },
+  {
+    "actionId": "seated-leg-curl",
+    "actionName": "坐姿腿弯举",
+    "ruleId": "knee-curl",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 81.2,
+      "p10": 91.0,
+      "p50": 136.2,
+      "p90": 161.8,
+      "max": 175.6,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "seated-leg-curl",
+    "actionName": "坐姿腿弯举",
+    "ruleId": "knee-extend-back",
+    "label": "回落幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 81.2,
+      "p10": 91.0,
+      "p50": 136.2,
+      "p90": 161.8,
+      "max": 175.6,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "prone-leg-curl",
+    "actionName": "俯卧腿弯举",
+    "ruleId": "knee-curl",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      47,
+      70
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 39.2,
+      "p10": 42.2,
+      "p50": 95.2,
+      "p90": 129.4,
+      "max": 148.4,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "prone-leg-curl",
+    "actionName": "俯卧腿弯举",
+    "ruleId": "knee-extend-back",
+    "label": "回落幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 39.2,
+      "p10": 42.2,
+      "p50": 95.2,
+      "p90": 129.4,
+      "max": 148.4,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "leg-press",
+    "actionName": "腿举（倒蹬）",
+    "ruleId": "knee-depth",
+    "label": "蹬起幅度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      16,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 8.2,
+      "p10": 15.6,
+      "p50": 145.1,
+      "p90": 170.5,
+      "max": 176.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "leg-press",
+    "actionName": "腿举（倒蹬）",
+    "ruleId": "knee-lock",
+    "label": "膝关节锁定",
+    "configured": [
+      160,
+      180
+    ],
+    "proposed": [
+      160,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 8.2,
+      "p10": 15.6,
+      "p50": 145.1,
+      "p90": 170.5,
+      "max": 176.6,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "seated-leg-press",
+    "actionName": "坐姿蹬腿",
+    "ruleId": "knee-depth",
+    "label": "蹬起幅度",
+    "configured": [
+      70,
+      100
+    ],
+    "proposed": [
+      18,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 10.1,
+      "p10": 44.6,
+      "p50": 121.5,
+      "p90": 155.3,
+      "max": 164.6,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "seated-leg-press",
+    "actionName": "坐姿蹬腿",
+    "ruleId": "knee-lock",
+    "label": "膝关节锁定",
+    "configured": [
+      160,
+      180
+    ],
+    "proposed": [
+      160,
+      167
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 10.1,
+      "p10": 44.6,
+      "p50": 121.5,
+      "p90": 155.3,
+      "max": 164.6,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "hack-squat",
+    "actionName": "哈克深蹲",
+    "ruleId": "knee-depth",
+    "label": "下蹲深度",
+    "configured": [
+      60,
+      100
+    ],
+    "proposed": [
+      43,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 34.8,
+      "p10": 63.8,
+      "p50": 104.5,
+      "p90": 172.3,
+      "max": 179.7,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "hack-squat",
+    "actionName": "哈克深蹲",
+    "ruleId": "torso-lean",
+    "label": "躯干前倾",
+    "configured": [
+      10,
+      35
+    ],
+    "proposed": [
+      2,
+      54
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 1.2,
+      "p10": 5.0,
+      "p50": 9.0,
+      "p90": 50.8,
+      "max": 126.0,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "hack-squat",
+    "actionName": "哈克深蹲",
+    "ruleId": "knee-align",
+    "label": "膝盖轨迹",
+    "configured": [
+      0,
+      6
+    ],
+    "proposed": [
+      0,
+      5
+    ],
+    "verdict": "ok",
+    "reason": "hDist 按 p90 收紧上限",
+    "stats": {
+      "min": 0.1,
+      "p10": 0.8,
+      "p50": 1.6,
+      "p90": 4.0,
+      "max": 4.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "reverse-hack-squat",
+    "actionName": "反向哈克深蹲",
+    "ruleId": "knee-depth",
+    "label": "下蹲深度",
+    "configured": [
+      60,
+      100
+    ],
+    "proposed": [
+      76,
+      100
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 68.3,
+      "p10": 81.0,
+      "p50": 145.8,
+      "p90": 178.3,
+      "max": 180.0,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "reverse-hack-squat",
+    "actionName": "反向哈克深蹲",
+    "ruleId": "torso-lean",
+    "label": "躯干前倾",
+    "configured": [
+      10,
+      35
+    ],
+    "proposed": [
+      4,
+      33
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 1.0,
+      "p10": 7.2,
+      "p50": 22.0,
+      "p90": 30.1,
+      "max": 31.3,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-squat",
+    "actionName": "哑铃深蹲",
+    "ruleId": "knee-depth",
+    "label": "下蹲深度",
+    "configured": [
+      60,
+      100
+    ],
+    "proposed": [
+      20,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 11.5,
+      "p10": 33.6,
+      "p50": 127.4,
+      "p90": 159.6,
+      "max": 175.6,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-squat",
+    "actionName": "哑铃深蹲",
+    "ruleId": "torso-lean",
+    "label": "躯干前倾",
+    "configured": [
+      10,
+      35
+    ],
+    "proposed": [
+      9,
+      178
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 6.0,
+      "p10": 11.9,
+      "p50": 70.1,
+      "p90": 174.7,
+      "max": 179.2,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "db-deadlift",
+    "actionName": "哑铃硬拉",
+    "ruleId": "hip-hinge",
+    "label": "髋铰链深度",
+    "configured": [
+      70,
+      110
+    ],
+    "proposed": [
+      19,
+      110
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 11.2,
+      "p10": 19.6,
+      "p50": 101.9,
+      "p90": 146.7,
+      "max": 172.1,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "db-deadlift",
+    "actionName": "哑铃硬拉",
+    "ruleId": "knee-flex",
+    "label": "膝部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 110.9,
+      "p10": 117.6,
+      "p50": 149.0,
+      "p90": 174.0,
+      "max": 177.0,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "single-leg-db-deadlift",
+    "actionName": "哑铃单腿硬拉",
+    "ruleId": "hip-hinge",
+    "label": "髋铰链深度",
+    "configured": [
+      70,
+      110
+    ],
+    "proposed": [
+      22,
+      110
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 14.2,
+      "p10": 20.7,
+      "p50": 74.2,
+      "p90": 167.9,
+      "max": 169.0,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "single-leg-db-deadlift",
+    "actionName": "哑铃单腿硬拉",
+    "ruleId": "flat-back",
+    "label": "背部挺直",
+    "configured": [
+      150,
+      180
+    ],
+    "proposed": [
+      150,
+      177
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 4.8,
+      "p10": 10.3,
+      "p50": 86.2,
+      "p90": 172.1,
+      "max": 175.0,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "single-leg-db-deadlift",
+    "actionName": "哑铃单腿硬拉",
+    "ruleId": "knee-flex",
+    "label": "膝部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 23.5,
+      "p10": 83.9,
+      "p50": 155.4,
+      "p90": 170.1,
+      "max": 179.6,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "barbell-squat",
+    "actionName": "杠铃深蹲",
+    "ruleId": "knee-depth",
+    "label": "下蹲深度",
+    "configured": [
+      60,
+      100
+    ],
+    "proposed": [
+      38,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 29.8,
+      "p10": 53.5,
+      "p50": 136.7,
+      "p90": 177.1,
+      "max": 178.3,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "barbell-squat",
+    "actionName": "杠铃深蹲",
+    "ruleId": "torso-lean",
+    "label": "躯干前倾",
+    "configured": [
+      10,
+      35
+    ],
+    "proposed": [
+      0,
+      43
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 0.1,
+      "p10": 1.5,
+      "p50": 13.4,
+      "p90": 39.6,
+      "max": 71.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "smith-bulgarian-squat",
+    "actionName": "史密斯保加利亚蹲",
+    "ruleId": "front-knee",
+    "label": "前腿膝角",
+    "configured": [
+      75,
+      105
+    ],
+    "proposed": [
+      12,
+      105
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 3.9,
+      "p10": 23.8,
+      "p50": 61.3,
+      "p90": 142.0,
+      "max": 178.0,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "smith-bulgarian-squat",
+    "actionName": "史密斯保加利亚蹲",
+    "ruleId": "torso-upright",
+    "label": "躯干直立",
+    "configured": [
+      0,
+      20
+    ],
+    "proposed": [
+      69,
+      90
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 58.2,
+      "p10": 72.0,
+      "p50": 81.1,
+      "p90": 87.5,
+      "max": 90.0,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "smith-lunge",
+    "actionName": "史密斯弓步蹲",
+    "ruleId": "front-knee",
+    "label": "前腿膝角",
+    "configured": [
+      75,
+      105
+    ],
+    "proposed": [
+      46,
+      105
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 37.8,
+      "p10": 49.5,
+      "p50": 88.6,
+      "p90": 143.8,
+      "max": 158.0,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "smith-lunge",
+    "actionName": "史密斯弓步蹲",
+    "ruleId": "torso-upright",
+    "label": "躯干直立",
+    "configured": [
+      0,
+      20
+    ],
+    "proposed": [
+      64,
+      85
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 64.3,
+      "p10": 67.4,
+      "p50": 76.7,
+      "p90": 81.6,
+      "max": 84.1,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "glute-back-extension",
+    "actionName": "山羊挺身（练臀）",
+    "ruleId": "hip-lower",
+    "label": "下放幅度",
+    "configured": [
+      45,
+      75
+    ],
+    "proposed": [
+      70,
+      75
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 81.1,
+      "p10": 86.6,
+      "p50": 143.9,
+      "p90": 176.4,
+      "max": 180.0,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "barbell-hip-thrust",
+    "actionName": "杠铃臀推",
+    "ruleId": "hip-extend",
+    "label": "顶髋幅度",
+    "configured": [
+      160,
+      180
+    ],
+    "proposed": [
+      160,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 22.7,
+      "p10": 99.6,
+      "p50": 144.9,
+      "p90": 171.3,
+      "max": 177.3,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "barbell-hip-thrust",
+    "actionName": "杠铃臀推",
+    "ruleId": "shin-vertical",
+    "label": "小腿垂直",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      26,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 17.7,
+      "p10": 59.8,
+      "p50": 138.7,
+      "p90": 172.0,
+      "max": 176.0,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "reverse-pec-deck",
+    "actionName": "蝴蝶机反向飞鸟",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      24,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 15.7,
+      "p10": 62.7,
+      "p50": 103.2,
+      "p90": 109.4,
+      "max": 122.7,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "reverse-pec-deck",
+    "actionName": "蝴蝶机反向飞鸟",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      0,
+      19
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 1.7,
+      "p10": 2.9,
+      "p50": 13.7,
+      "p90": 15.8,
+      "max": 62.2,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-shoulder-press",
+    "actionName": "器械推肩",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      165
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 2.3,
+      "p10": 3.0,
+      "p50": 89.6,
+      "p90": 134.7,
+      "max": 150.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "machine-shoulder-press",
+    "actionName": "器械推肩",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      10,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.3,
+      "p10": 3.0,
+      "p50": 89.6,
+      "p90": 134.7,
+      "max": 150.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "machine-assisted-lateral-raise",
+    "actionName": "器械托肘侧平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      22,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 13.8,
+      "p10": 17.3,
+      "p50": 70.6,
+      "p90": 105.8,
+      "max": 117.7,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "machine-assisted-lateral-raise",
+    "actionName": "器械托肘侧平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 0.6,
+      "p10": 3.3,
+      "p50": 82.5,
+      "p90": 171.6,
+      "max": 177.9,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "plate-loaded-shoulder-press",
+    "actionName": "挂片斜躺推肩",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 0.9,
+      "p10": 5.9,
+      "p50": 26.1,
+      "p90": 157.6,
+      "max": 176.3,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "plate-loaded-shoulder-press",
+    "actionName": "挂片斜躺推肩",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      9,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.9,
+      "p10": 5.9,
+      "p50": 26.1,
+      "p90": 157.6,
+      "max": 176.3,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "machine-lateral-raise",
+    "actionName": "器械侧平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      10,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.2,
+      "p10": 12.4,
+      "p50": 56.4,
+      "p90": 95.1,
+      "max": 110.4,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "machine-lateral-raise",
+    "actionName": "器械侧平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 53.0,
+      "p10": 144.6,
+      "p50": 169.4,
+      "p90": 177.9,
+      "max": 179.4,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "viking-press",
+    "actionName": "维京推举",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      167
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 0.6,
+      "p10": 25.2,
+      "p50": 137.2,
+      "p90": 164.2,
+      "max": 165.1,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "viking-press",
+    "actionName": "维京推举",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      9,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.6,
+      "p10": 25.2,
+      "p50": 137.2,
+      "p90": 164.2,
+      "max": 165.1,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "hammer-standing-rear-delt",
+    "actionName": "悍马俯身飞鸟（站姿）",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      9,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.7,
+      "p10": 2.5,
+      "p50": 8.7,
+      "p90": 30.9,
+      "max": 54.3,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "hammer-standing-rear-delt",
+    "actionName": "悍马俯身飞鸟（站姿）",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      26,
+      64
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 26.1,
+      "p10": 28.6,
+      "p50": 42.6,
+      "p90": 60.7,
+      "max": 66.8,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "hammer-shoulder-press",
+    "actionName": "悍马推肩",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      173
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 1.0,
+      "p10": 4.8,
+      "p50": 42.1,
+      "p90": 161.4,
+      "max": 171.2,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "hammer-shoulder-press",
+    "actionName": "悍马推肩",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      9,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 1.0,
+      "p10": 4.8,
+      "p50": 42.1,
+      "p90": 161.4,
+      "max": 171.2,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "hammer-prone-rear-delt",
+    "actionName": "悍马俯身飞鸟（斜板俯卧）",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      30,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 21.9,
+      "p10": 70.7,
+      "p50": 79.5,
+      "p90": 90.7,
+      "max": 118.0,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "hammer-prone-rear-delt",
+    "actionName": "悍马俯身飞鸟（斜板俯卧）",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      43,
+      52
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 40.6,
+      "p10": 45.7,
+      "p50": 47.3,
+      "p90": 49.2,
+      "max": 50.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "db-shoulder-press",
+    "actionName": "哑铃推肩",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      168
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 9.7,
+      "p10": 19.8,
+      "p50": 88.4,
+      "p90": 157.8,
+      "max": 165.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "db-shoulder-press",
+    "actionName": "哑铃推肩",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      18,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 9.7,
+      "p10": 19.8,
+      "p50": 88.4,
+      "p90": 157.8,
+      "max": 165.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "db-lateral-raise",
+    "actionName": "哑铃侧平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      12,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 3.9,
+      "p10": 5.8,
+      "p50": 46.8,
+      "p90": 71.2,
+      "max": 94.5,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "db-lateral-raise",
+    "actionName": "哑铃侧平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 20.9,
+      "p10": 45.7,
+      "p50": 151.7,
+      "p90": 177.3,
+      "max": 179.9,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "db-front-raise",
+    "actionName": "哑铃前平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      10,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.0,
+      "p10": 10.2,
+      "p50": 22.4,
+      "p90": 66.6,
+      "max": 94.0,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "db-front-raise",
+    "actionName": "哑铃前平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      171
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 59.6,
+      "p10": 77.6,
+      "p50": 148.4,
+      "p90": 167.1,
+      "max": 169.4,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "db-upright-row",
+    "actionName": "哑铃提拉",
+    "ruleId": "lift-height",
+    "label": "提拉高度",
+    "configured": [
+      80,
+      110
+    ],
+    "proposed": [
+      8,
+      110
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.4,
+      "p10": 5.5,
+      "p50": 57.8,
+      "p90": 155.3,
+      "max": 163.0,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "db-upright-row",
+    "actionName": "哑铃提拉",
+    "ruleId": "arm-open",
+    "label": "大臂外展",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      25,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 16.9,
+      "p10": 25.1,
+      "p50": 61.2,
+      "p90": 93.4,
+      "max": 107.0,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "db-bent-rear-delt-fly",
+    "actionName": "哑铃俯身飞鸟",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      11,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.8,
+      "p10": 5.9,
+      "p50": 28.0,
+      "p90": 59.5,
+      "max": 87.5,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "db-bent-rear-delt-fly",
+    "actionName": "哑铃俯身飞鸟",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      15,
+      48
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 16.9,
+      "p10": 18.4,
+      "p50": 36.3,
+      "p90": 44.7,
+      "max": 62.9,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "db-incline-pulldown",
+    "actionName": "上斜哑铃提拉",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      10,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.3,
+      "p10": 26.6,
+      "p50": 62.7,
+      "p90": 96.4,
+      "max": 114.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "db-incline-pulldown",
+    "actionName": "上斜哑铃提拉",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      35,
+      91
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 33.7,
+      "p10": 38.4,
+      "p50": 52.4,
+      "p90": 87.6,
+      "max": 102.4,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "incline-bench-rear-delt-fly",
+    "actionName": "上斜凳反向飞鸟",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      16,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 8.0,
+      "p10": 13.7,
+      "p50": 51.0,
+      "p90": 70.9,
+      "max": 80.4,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "incline-bench-rear-delt-fly",
+    "actionName": "上斜凳反向飞鸟",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      37,
+      54
+    ],
+    "verdict": "ok",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 38.5,
+      "p10": 39.9,
+      "p50": 47.2,
+      "p90": 50.9,
+      "max": 68.2,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "single-arm-lateral-raise",
+    "actionName": "单臂哑铃侧平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      10,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 1.6,
+      "p10": 60.6,
+      "p50": 78.9,
+      "p90": 95.7,
+      "max": 109.6,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "single-arm-lateral-raise",
+    "actionName": "单臂哑铃侧平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 14.2,
+      "p10": 25.1,
+      "p50": 95.0,
+      "p90": 172.4,
+      "max": 176.5,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "single-arm-db-thruster",
+    "actionName": "单臂哑铃深蹲推举",
+    "ruleId": "knee-depth",
+    "label": "下蹲深度",
+    "configured": [
+      60,
+      100
+    ],
+    "proposed": [
+      95,
+      100
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 153.1,
+      "p10": 162.8,
+      "p50": 172.5,
+      "p90": 177.5,
+      "max": 178.4,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "single-arm-db-thruster",
+    "actionName": "单臂哑铃深蹲推举",
+    "ruleId": "torso-lean",
+    "label": "躯干前倾",
+    "configured": [
+      10,
+      35
+    ],
+    "proposed": [
+      0,
+      13
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 1.7,
+      "p10": 3.5,
+      "p50": 7.2,
+      "p90": 10.1,
+      "max": 10.2,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "single-arm-db-thruster",
+    "actionName": "单臂哑铃深蹲推举",
+    "ruleId": "knee-align",
+    "label": "膝盖轨迹",
+    "configured": [
+      0,
+      6
+    ],
+    "proposed": [
+      0,
+      4
+    ],
+    "verdict": "ok",
+    "reason": "hDist 按 p90 收紧上限",
+    "stats": {
+      "min": 0.1,
+      "p10": 1.2,
+      "p50": 2.4,
+      "p90": 2.8,
+      "max": 3.1,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "barbell-overhead-press",
+    "actionName": "杠铃推举（实力推）",
+    "ruleId": "press-top",
+    "label": "推起幅度",
+    "configured": [
+      160,
+      175
+    ],
+    "proposed": [
+      160,
+      171
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 30.9,
+      "p10": 58.0,
+      "p50": 109.7,
+      "p90": 162.1,
+      "max": 169.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "barbell-overhead-press",
+    "actionName": "杠铃推举（实力推）",
+    "ruleId": "press-bottom",
+    "label": "下放幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      39,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 30.9,
+      "p10": 58.0,
+      "p50": 109.7,
+      "p90": 162.1,
+      "max": 169.1,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "face-pull",
+    "actionName": "面拉",
+    "ruleId": "arm-open",
+    "label": "打开幅度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      12,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 3.7,
+      "p10": 18.5,
+      "p50": 78.2,
+      "p90": 146.3,
+      "max": 162.7,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "face-pull",
+    "actionName": "面拉",
+    "ruleId": "torso-hinge",
+    "label": "俯身角度",
+    "configured": [
+      40,
+      65
+    ],
+    "proposed": [
+      4,
+      61
+    ],
+    "verdict": "shift",
+    "reason": "vAngle 按 p10/p90 重定带宽",
+    "stats": {
+      "min": 1.8,
+      "p10": 6.9,
+      "p50": 9.9,
+      "p90": 57.6,
+      "max": 69.9,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "cable-front-raise",
+    "actionName": "绳索前平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      13,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 5.4,
+      "p10": 6.5,
+      "p50": 28.2,
+      "p90": 99.1,
+      "max": 153.4,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "cable-front-raise",
+    "actionName": "绳索前平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 29.5,
+      "p10": 58.6,
+      "p50": 155.6,
+      "p90": 173.9,
+      "max": 179.5,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "cable-single-lateral-raise",
+    "actionName": "绳索单臂侧平举",
+    "ruleId": "arm-height",
+    "label": "抬起高度",
+    "configured": [
+      80,
+      100
+    ],
+    "proposed": [
+      18,
+      100
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 10.4,
+      "p10": 15.5,
+      "p50": 60.2,
+      "p90": 106.7,
+      "max": 110.3,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "cable-single-lateral-raise",
+    "actionName": "绳索单臂侧平举",
+    "ruleId": "elbow-fixed",
+    "label": "肘部微屈",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 7.6,
+      "p10": 41.7,
+      "p50": 152.7,
+      "p90": 167.6,
+      "max": 176.7,
+      "n": 18
+    }
+  },
+  {
+    "actionId": "preacher-curl",
+    "actionName": "牧师二头弯举",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      58,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 50.2,
+      "p10": 50.6,
+      "p50": 76.2,
+      "p90": 125.7,
+      "max": 137.9,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "preacher-curl",
+    "actionName": "牧师二头弯举",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 50.2,
+      "p10": 50.6,
+      "p50": 76.2,
+      "p90": 125.7,
+      "max": 137.9,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "underhand-pullup",
+    "actionName": "反手引体向上",
+    "ruleId": "hang-extend",
+    "label": "悬垂伸展",
+    "configured": [
+      160,
+      180
+    ],
+    "proposed": [
+      160,
+      165
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 1.8,
+      "p10": 9.8,
+      "p50": 128.0,
+      "p90": 154.2,
+      "max": 157.4,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "underhand-pullup",
+    "actionName": "反手引体向上",
+    "ruleId": "pull-up",
+    "label": "拉起幅度",
+    "configured": [
+      30,
+      80
+    ],
+    "proposed": [
+      10,
+      80
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 1.8,
+      "p10": 9.8,
+      "p50": 128.0,
+      "p90": 154.2,
+      "max": 157.4,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "concentration-curl",
+    "actionName": "哑铃集中弯举",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 81.6,
+      "p10": 96.8,
+      "p50": 117.5,
+      "p90": 136.1,
+      "max": 145.8,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "concentration-curl",
+    "actionName": "哑铃集中弯举",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 81.6,
+      "p10": 96.8,
+      "p50": 117.5,
+      "p90": 136.1,
+      "max": 145.8,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "db-curl",
+    "actionName": "哑铃弯举",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      173
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 32.1,
+      "p10": 40.5,
+      "p50": 67.7,
+      "p90": 154.3,
+      "max": 171.4,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "hammer-curl",
+    "actionName": "垂式哑铃弯举",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      10,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.0,
+      "p10": 32.3,
+      "p50": 122.1,
+      "p90": 174.6,
+      "max": 176.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "hammer-curl",
+    "actionName": "垂式哑铃弯举",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 2.0,
+      "p10": 32.3,
+      "p50": 122.1,
+      "p90": 174.6,
+      "max": 176.5,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "reverse-curl",
+    "actionName": "反手哑铃弯举",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      9,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 1.3,
+      "p10": 8.4,
+      "p50": 152.3,
+      "p90": 172.0,
+      "max": 173.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "reverse-curl",
+    "actionName": "反手哑铃弯举",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      176
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 1.3,
+      "p10": 8.4,
+      "p50": 152.3,
+      "p90": 172.0,
+      "max": 173.9,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "incline-db-curl",
+    "actionName": "上斜凳哑铃弯举",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      8,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 0.2,
+      "p10": 20.4,
+      "p50": 83.5,
+      "p90": 166.3,
+      "max": 167.7,
+      "n": 19
+    }
+  },
+  {
+    "actionId": "prone-incline-curl",
+    "actionName": "上斜凳弯举（俯卧）",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      65,
+      70
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 64.2,
+      "p10": 104.3,
+      "p50": 138.9,
+      "p90": 162.3,
+      "max": 175.6,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "prone-incline-curl",
+    "actionName": "上斜凳弯举（俯卧）",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 64.2,
+      "p10": 104.3,
+      "p50": 138.9,
+      "p90": 162.3,
+      "max": 175.6,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "cable-bar-curl",
+    "actionName": "直杆弯举（绳索）",
+    "ruleId": "curl-top",
+    "label": "弯举幅度",
+    "configured": [
+      40,
+      70
+    ],
+    "proposed": [
+      12,
+      70
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 3.5,
+      "p10": 10.1,
+      "p50": 86.2,
+      "p90": 115.6,
+      "max": 120.8,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "cable-bar-curl",
+    "actionName": "直杆弯举（绳索）",
+    "ruleId": "curl-bottom",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 3.5,
+      "p10": 10.1,
+      "p50": 86.2,
+      "p90": 115.6,
+      "max": 120.8,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "machine-triceps-extension",
+    "actionName": "器械臂屈伸",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 27.4,
+      "p10": 57.0,
+      "p50": 140.1,
+      "p90": 166.3,
+      "max": 179.5,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "machine-triceps-extension",
+    "actionName": "器械臂屈伸",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      35,
+      90
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 27.4,
+      "p10": 57.0,
+      "p50": 140.1,
+      "p90": 166.3,
+      "max": 179.5,
+      "n": 22
+    }
+  },
+  {
+    "actionId": "hammer-triceps-pressdown",
+    "actionName": "悍马三头下压",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      85,
+      90
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 91.2,
+      "p10": 98.1,
+      "p50": 163.8,
+      "p90": 171.7,
+      "max": 172.7,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "bent-over-db-triceps",
+    "actionName": "俯身哑铃臂屈伸",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      179
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 110.1,
+      "p10": 122.1,
+      "p50": 143.1,
+      "p90": 175.1,
+      "max": 176.7,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "bent-over-db-triceps",
+    "actionName": "俯身哑铃臂屈伸",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      85,
+      90
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 110.1,
+      "p10": 122.1,
+      "p50": 143.1,
+      "p90": 175.1,
+      "max": 176.7,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "seated-overhead-db-triceps",
+    "actionName": "颈后哑铃臂屈伸（坐姿）",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      170
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 51.4,
+      "p10": 98.0,
+      "p50": 136.6,
+      "p90": 155.2,
+      "max": 167.6,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "seated-overhead-db-triceps",
+    "actionName": "颈后哑铃臂屈伸（坐姿）",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      59,
+      90
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 51.4,
+      "p10": 98.0,
+      "p50": 136.6,
+      "p90": 155.2,
+      "max": 167.6,
+      "n": 17
+    }
+  },
+  {
+    "actionId": "standing-overhead-db-triceps",
+    "actionName": "颈后哑铃臂屈伸（站姿）",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 10.7,
+      "p10": 33.0,
+      "p50": 120.2,
+      "p90": 136.1,
+      "max": 144.1,
+      "n": 23
+    }
+  },
+  {
+    "actionId": "standing-overhead-db-triceps",
+    "actionName": "颈后哑铃臂屈伸（站姿）",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      19,
+      90
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 10.7,
+      "p10": 33.0,
+      "p50": 120.2,
+      "p90": 136.1,
+      "max": 144.1,
+      "n": 23
+    }
+  },
+  {
+    "actionId": "db-hammer-close-press",
+    "actionName": "窄距锤式哑铃卧推",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 12.7,
+      "p10": 57.5,
+      "p50": 133.2,
+      "p90": 149.8,
+      "max": 150.8,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "db-hammer-close-press",
+    "actionName": "窄距锤式哑铃卧推",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      21,
+      90
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 12.7,
+      "p10": 57.5,
+      "p50": 133.2,
+      "p90": 149.8,
+      "max": 150.8,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "single-arm-bent-triceps",
+    "actionName": "俯身单臂哑铃臂屈伸",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      159
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 114.6,
+      "p10": 119.0,
+      "p50": 139.8,
+      "p90": 153.9,
+      "max": 156.8,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "single-arm-bent-triceps",
+    "actionName": "俯身单臂哑铃臂屈伸",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      85,
+      90
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 114.6,
+      "p10": 119.0,
+      "p50": 139.8,
+      "p90": 153.9,
+      "max": 156.8,
+      "n": 16
+    }
+  },
+  {
+    "actionId": "lying-db-skullcrusher",
+    "actionName": "仰卧哑铃臂屈伸（碎颅者）",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 63.9,
+      "p10": 72.8,
+      "p50": 107.0,
+      "p90": 125.2,
+      "max": 137.8,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "lying-db-skullcrusher",
+    "actionName": "仰卧哑铃臂屈伸（碎颅者）",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      72,
+      90
+    ],
+    "verdict": "ok",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 63.9,
+      "p10": 72.8,
+      "p50": 107.0,
+      "p90": 125.2,
+      "max": 137.8,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "bar-pushdown",
+    "actionName": "直杆下压",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 96.7,
+      "p10": 102.8,
+      "p50": 153.5,
+      "p90": 172.1,
+      "max": 179.3,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "bar-pushdown",
+    "actionName": "直杆下压",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      85,
+      90
+    ],
+    "verdict": "narrow_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 96.7,
+      "p10": 102.8,
+      "p50": 153.5,
+      "p90": 172.1,
+      "max": 179.3,
+      "n": 20
+    }
+  },
+  {
+    "actionId": "cable-overhead-triceps",
+    "actionName": "绳索颈后臂屈伸",
+    "ruleId": "tri-extend",
+    "label": "伸直幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      173
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 2.6,
+      "p10": 9.0,
+      "p50": 123.9,
+      "p90": 167.8,
+      "max": 170.6,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "cable-overhead-triceps",
+    "actionName": "绳索颈后臂屈伸",
+    "ruleId": "tri-flex",
+    "label": "下放幅度",
+    "configured": [
+      60,
+      90
+    ],
+    "proposed": [
+      11,
+      90
+    ],
+    "verdict": "widen_low",
+    "reason": "底端按实测最小下移下限",
+    "stats": {
+      "min": 2.6,
+      "p10": 9.0,
+      "p50": 123.9,
+      "p90": 167.8,
+      "max": 170.6,
+      "n": 15
+    }
+  },
+  {
+    "actionId": "floor-leg-raise",
+    "actionName": "抬腿",
+    "ruleId": "crunch-down",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      178
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 15.5,
+      "p10": 18.8,
+      "p50": 117.5,
+      "p90": 173.6,
+      "max": 176.3,
+      "n": 14
+    }
+  },
+  {
+    "actionId": "ab-wheel",
+    "actionName": "健腹轮",
+    "ruleId": "crunch-down",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      175
+    ],
+    "proposed": [
+      150,
+      173
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 114.3,
+      "p10": 119.7,
+      "p50": 141.8,
+      "p90": 162.4,
+      "max": 171.2,
+      "n": 24
+    }
+  },
+  {
+    "actionId": "seated-calf-raise",
+    "actionName": "坐姿提踵",
+    "ruleId": "ankle-down",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      155
+    ],
+    "verdict": "narrow_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 103.3,
+      "p10": 108.8,
+      "p50": 114.2,
+      "p90": 121.5,
+      "max": 125.2,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "standing-calf-raise",
+    "actionName": "站姿提踵",
+    "ruleId": "ankle-down",
+    "label": "下放幅度",
+    "configured": [
+      150,
+      170
+    ],
+    "proposed": [
+      150,
+      180
+    ],
+    "verdict": "widen_high",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 101.9,
+      "p10": 112.7,
+      "p50": 143.2,
+      "p90": 160.7,
+      "max": 180.0,
+      "n": 21
+    }
+  },
+  {
+    "actionId": "wrist-curl",
+    "actionName": "哑铃手腕弯举",
+    "ruleId": "wrist-flex",
+    "label": "手腕幅度",
+    "configured": [
+      140,
+      170
+    ],
+    "proposed": [
+      140,
+      172
+    ],
+    "verdict": "ok",
+    "reason": "顶端按实测最大抬高上限",
+    "stats": {
+      "min": 9.6,
+      "p10": 110.0,
+      "p50": 157.6,
+      "p90": 166.6,
+      "max": 170.4,
+      "n": 22
+    }
+  }
+]

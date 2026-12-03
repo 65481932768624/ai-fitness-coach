@@ -117,11 +117,12 @@ export class PoseEngine {
     this.smoother.reset();
     this.feedback.reset();
 
-    this.ruleEngine = new RuleEngine(config, this.gate);
+    const side = config.side ?? 'auto';
+    this.ruleEngine = new RuleEngine(config, this.gate, side);
     // 传入 rules 启用权重扣分：越重要的规则错了扣得越多
     this.scoring = new ScoringEngine(config.scoring, config.rules);
     this.repCounter = config.mode === 'reps' && config.repCounter
-      ? new RepCounter(config.repCounter, this.gate)
+      ? new RepCounter(config.repCounter, this.gate, side)
       : null;
 
     this.resetSessionStats();

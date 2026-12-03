@@ -6,7 +6,7 @@
  * 全项目统一使用「度」。
  */
 
-import type { JointTriple } from '../types/exercise';
+import type { JointPoints } from '../types/exercise';
 import type { Landmark } from '../types/pose';
 
 /** 二维向量 */
@@ -65,10 +65,11 @@ export function calcAngle(a: Landmark, b: Landmark, c: Landmark): number {
  * @param triple 三点索引组合
  * @returns 角度（度）；索引越界返回 0
  */
-export function calcJointAngle(landmarks: Landmark[], triple: JointTriple): number {
+export function calcJointAngle(landmarks: Landmark[], triple: JointPoints): number {
   const a = landmarks[triple.a];
   const b = landmarks[triple.b];
-  const c = landmarks[triple.c];
+  // 两点组合没有 c，只有 vAngle/hDist 会用到，夹角计算返回 0 由调用方判断
+  const c = 'c' in triple ? landmarks[triple.c] : undefined;
   if (!a || !b || !c) {
     return 0;
   }

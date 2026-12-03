@@ -8,7 +8,7 @@
  * 其中 metric: 'vAngle' 表示躯干与竖直方向夹角，'hDist' 表示水平距离百分比。
  */
 
-import { TRIPLES } from '../constants/landmarks';
+import { PAIRS, TRIPLES } from '../constants/landmarks';
 import type { LibraryEntry } from './library-types';
 
 export const LIBRARY2: LibraryEntry[] = [
@@ -173,7 +173,7 @@ export const LIBRARY2: LibraryEntry[] = [
     sourceNumber: 5,
     mode: 'reps',
     rules: [
-      { id: 'torso-upright', label: '躯干稳定', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
+      { id: 'torso-upright', label: '躯干稳定', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -207,7 +207,7 @@ export const LIBRARY2: LibraryEntry[] = [
     sourceNumber: 6,
     mode: 'reps',
     rules: [
-      { id: 'torso-upright', label: '躯干稳定', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
+      { id: 'torso-upright', label: '躯干稳定', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -277,8 +277,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -313,8 +313,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -349,8 +349,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -457,8 +457,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'front-knee', label: '前腿膝角', triple: TRIPLES.LEFT_KNEE, targetRange: [75, 105], messageLow: '前腿没蹲到位', messageHigh: '蹲太深了，前腿到平行即可', severity: 'error', weight: 40 },
-      { id: 'torso-upright', label: '躯干直立', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '前膝轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20 },
+      { id: 'torso-upright', label: '躯干直立', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '前膝轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -493,8 +493,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -529,8 +529,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -637,8 +637,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -709,8 +709,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -781,8 +781,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'front-knee', label: '前腿膝角', triple: TRIPLES.LEFT_KNEE, targetRange: [75, 105], messageLow: '前腿没蹲到位', messageHigh: '蹲太深了，前腿到平行即可', severity: 'error', weight: 40 },
-      { id: 'torso-upright', label: '躯干直立', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '前膝轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20 },
+      { id: 'torso-upright', label: '躯干直立', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '前膝轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -817,8 +817,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'front-knee', label: '前腿膝角', triple: TRIPLES.LEFT_KNEE, targetRange: [75, 105], messageLow: '前腿没蹲到位', messageHigh: '蹲太深了，前腿到平行即可', severity: 'error', weight: 40 },
-      { id: 'torso-upright', label: '躯干直立', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '前膝轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20 },
+      { id: 'torso-upright', label: '躯干直立', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 20], messageLow: '前倾太多了，胸口立起来', messageHigh: '别后仰，躯干保持直立', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '前膝轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推', messageHigh: '前膝外展过多，收回', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -852,7 +852,7 @@ export const LIBRARY2: LibraryEntry[] = [
     sourceNumber: 24,
     mode: 'reps',
     rules: [
-      { id: 'torso-upright', label: '躯干稳定', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
+      { id: 'torso-upright', label: '躯干稳定', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1026,7 +1026,7 @@ export const LIBRARY2: LibraryEntry[] = [
     sourceNumber: 29,
     mode: 'reps',
     rules: [
-      { id: 'torso-upright', label: '躯干稳定', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
+      { id: 'torso-upright', label: '躯干稳定', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [0, 12], messageLow: '身体侧倾了，躯干保持直立', messageHigh: '别后仰，坐稳', severity: 'warn', weight: 40, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1096,7 +1096,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1306,7 +1306,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1376,7 +1376,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1551,7 +1551,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1586,7 +1586,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1621,7 +1621,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [
@@ -1691,8 +1691,8 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'knee-depth', label: '下蹲深度', triple: TRIPLES.LEFT_KNEE, targetRange: [60, 100], messageLow: '没蹲到位，大腿到平行', messageHigh: '蹲太深了，先到大腿平行', severity: 'error', weight: 40 },
-      { id: 'torso-lean', label: '躯干前倾', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
-      { id: 'knee-align', label: '膝盖轨迹', triple: TRIPLES.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
+      { id: 'torso-lean', label: '躯干前倾', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [10, 35], messageLow: '太直立了，髋部往后坐', messageHigh: '前倾太多，胸口抬起来', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'knee-align', label: '膝盖轨迹', triple: PAIRS.LEFT_KNEE_ALIGN, targetRange: [0, 6], messageLow: '膝盖内扣了，沿脚尖方向推开', messageHigh: '膝盖外展过多，收回到脚尖方向', severity: 'warn', weight: 20, metric: 'hDist' },
     ],
     repCounter: {
       phases: [
@@ -1762,7 +1762,7 @@ export const LIBRARY2: LibraryEntry[] = [
     mode: 'reps',
     rules: [
       { id: 'arm-open', label: '打开幅度', triple: TRIPLES.LEFT_ARM_TORSO, targetRange: [80, 100], messageLow: '没打开到与肩平行', messageHigh: '打开过头，到平行就停', severity: 'error', weight: 40 },
-      { id: 'torso-hinge', label: '俯身角度', triple: TRIPLES.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
+      { id: 'torso-hinge', label: '俯身角度', triple: PAIRS.LEFT_TORSO_AXIS, targetRange: [40, 65], messageLow: '俯身不够，后束吃不到', messageHigh: '俯身太多，腰会代偿', severity: 'warn', weight: 25, metric: 'vAngle' },
     ],
     repCounter: {
       phases: [

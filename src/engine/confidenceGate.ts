@@ -6,7 +6,7 @@
  */
 
 import { BODY_MIN_VISIBLE_LANDMARKS, VISIBILITY_THRESHOLD } from '../constants/config';
-import type { JointTriple } from '../types/exercise';
+import type { JointPoints } from '../types/exercise';
 import type { Landmark } from '../types/pose';
 
 export class ConfidenceGate {
@@ -24,9 +24,16 @@ export class ConfidenceGate {
    * @param landmarks 关键点数组
    * @param triple 三点索引
    */
-  isTripleValid(landmarks: Landmark[], triple: JointTriple): boolean {
-    const points = [landmarks[triple.a], landmarks[triple.b], landmarks[triple.c]];
-    return points.every((p) => p !== undefined && p.visibility >= this.threshold);
+  isTripleValid(landmarks: Landmark[], triple: JointPoints): boolean {
+    const points = [
+      landmarks[triple.a],
+      landmarks[triple.b],
+      'c' in triple ? landmarks[triple.c] : null,
+    ].filter((p): p is Landmark => p !== null && p !== undefined);
+    if (points.length < 2) {
+      return false;
+    }
+    return points.every((p) => p.visibility >= this.threshold);
   }
 
   /**

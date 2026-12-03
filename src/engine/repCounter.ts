@@ -11,7 +11,8 @@
 
 import { calcJointAngle } from './angleCalculator';
 import { ConfidenceGate } from './confidenceGate';
-import type { ExercisePhase, RepCounterConfig, RepCounterState } from '../types/exercise';
+import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
+import type { CounterSide, ExercisePhase, RepCounterConfig, RepCounterState } from '../types/exercise';
 import type { Landmark } from '../types/pose';
 
 const DEFAULT_MIN_INTERVAL_MS = 800;
@@ -24,14 +25,21 @@ export class RepCounter {
   private visitedIntermediate: boolean;
   private repCount: number;
   private lastRepTs: number;
+  private sideMode: CounterSide;
+  private selector = new SideSelector();
+  private side: ResolvedSide = 'left';
 
   /**
    * @param config 计数状态机配置
    * @param gate 置信度门控实例
    */
-  constructor(config: RepCounterConfig, gate: ConfidenceGate) {
+  constructor(config: RepCounterConfig, gate: ConfidenceGate, side: CounterSide = 'auto') {
     this.config = config;
     this.gate = gate;
+    this.sideMode = side;
+    if (side === 'left' || side === 'right') {
+      this.side = side;
+    }
     this.currentPhase = config.completePhase;
     this.currentPhaseLabel = this.labelOf(config.completePhase);
     this.visitedIntermediate = false;
@@ -89,12 +97,17 @@ export class RepCounter {
 
   /** 根据当前角度匹配阶段（返回阶段名或 null） */
   private detectPhase(landmarks: Landmark[]): ExercisePhase | null {
+    // auto 模式下先按可见度定边，避免单侧动作读到静止的另一侧
+    if (this.sideMode === 'auto') {
+      this.side = this.selector.resolve(landmarks);
+    }
     // 按 phases 顺序检查，取第一个匹配的阶段
     for (const def of this.config.phases) {
-      if (!this.gate.isTripleValid(landmarks, def.condition.triple)) {
+      const triple = tripleForSide(def.condition.triple, this.side);
+      if (!this.gate.isTripleValid(landmarks, triple)) {
         continue;
       }
-      const angle = calcJointAngle(landmarks, def.condition.triple);
+      const angle = calcJointAngle(landmarks, triple);
       const [low, high] = def.condition.range;
       if (angle >= low && angle <= high) {
         return def.phase;

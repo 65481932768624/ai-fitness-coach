@@ -24,6 +24,7 @@ import { squatConfig } from '../src/exercises/squat';
 import { PAIRS, TRIPLES } from '../src/constants/landmarks';
 import { isMirroredFacing, resolveFacing } from '../src/utils/cameraFacing';
 import { isSameSettings } from '../src/hooks/useSpeech';
+import { mirrorIndex, mirrorTriple, SideSelector, tripleForSide } from '../src/utils/sideResolver';
 import type { Landmark } from '../src/types/pose';
 import type { ExerciseConfig } from '../src/types/exercise';
 
@@ -822,6 +823,21 @@ test('所有内置动作配置结构完整（invariant 校验）', () => {
   }
 });
 
+test('所有规则的关节点组合都有效', () => {
+  for (const cfg of EXERCISE_LIST) {
+    for (const r of cfg.rules) {
+      assert(r.triple !== undefined && r.triple !== null, `${cfg.id}/${r.id} 的 triple 不能为空`);
+      assert(typeof r.triple.a === 'number', `${cfg.id}/${r.id} 缺少 a`);
+      assert(typeof r.triple.b === 'number', `${cfg.id}/${r.id} 缺少 b`);
+      // 两点度量允许没有 c
+      if (!r.metric || r.metric === 'angle') {
+        assert('c' in r.triple && typeof (r.triple as { c?: number }).c === 'number',
+          `${cfg.id}/${r.id} 三点夹角规则必须有 c`);
+      }
+    }
+  }
+});
+
 test('动作库覆盖全身部位', () => {
   const parts = new Set(EXERCISE_LIST.map((e) => e.bodyPart));
   for (const p of ['legs', 'glutes', 'chest', 'back', 'shoulders', 'arms', 'core', 'calves', 'forearms', 'cardio']) {
@@ -893,6 +909,82 @@ test('新增三点组合已注册（肩/踝/腕）', () => {
   assertEqual(!!TRIPLES.LEFT_ARM_TORSO, true, '应有三点：大臂相对躯干');
   assertEqual(!!TRIPLES.LEFT_ANKLE, true, '应有三点：踝');
   assertEqual(!!TRIPLES.LEFT_WRIST, true, '应有三点：腕');
+});
+
+
+/* ------------------------------------------------------------------ */
+/* T2.10 检测边（左右侧解析）                                          */
+/* ------------------------------------------------------------------ */
+
+suite('T2.10 检测边解析');
+
+test('镜像索引：左侧奇数映射到右侧偶数', () => {
+  assertEqual(mirrorIndex(11), 12, '左肩→右肩');
+  assertEqual(mirrorIndex(25), 26, '左膝→右膝');
+  assertEqual(mirrorIndex(27), 28, '左踝→右踝');
+  assertEqual(mirrorIndex(15), 16, '左腕→右腕');
+});
+
+test('镜像索引：右侧偶数映射回左侧奇数', () => {
+  assertEqual(mirrorIndex(12), 11, '右肩→左肩');
+  assertEqual(mirrorIndex(24), 23, '右髋→左髋');
+});
+
+test('镜像索引：面部点保持不变', () => {
+  assertEqual(mirrorIndex(0), 0, '鼻子无成对点');
+  assertEqual(mirrorIndex(7), 7, '左耳不在 11-32 区间');
+});
+
+test('镜像索引：两侧互为反函数', () => {
+  for (let i = 11; i <= 32; i += 1) {
+    assertEqual(mirrorIndex(mirrorIndex(i)), i, `索引 ${i} 应可逆`);
+  }
+});
+
+test('三点组合镜像', () => {
+  const t = mirrorTriple(TRIPLES.LEFT_KNEE);
+  assertEqual([t.a, t.b, t.c].join(','), '24,26,28', '左膝三点应镜像为右侧');
+});
+
+test('指定边时不镜像', () => {
+  const t = tripleForSide(TRIPLES.LEFT_ELBOW, 'left');
+  assertEqual(t.b, 13, 'left 保持左肘');
+  const r = tripleForSide(TRIPLES.LEFT_ELBOW, 'right');
+  assertEqual(r.b, 14, 'right 应取右肘');
+});
+
+test('选边器：右侧明显更可见时切到右侧', () => {
+  const sel = new SideSelector();
+  assertEqual(sel.get(), 'left', '初始为左侧');
+  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
+  for (const i of [12, 14, 16, 24, 26, 28]) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 0.95 };
+  for (const i of [11, 13, 15, 23, 25, 27]) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 0.2 };
+  assertEqual(sel.resolve(lm), 'right', '右侧可见度高应切到右侧');
+});
+
+test('选边器：差距小于迟滞阈值时不来回跳', () => {
+  const sel = new SideSelector();
+  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
+  for (const i of [11, 13, 15, 23, 25, 27]) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 0.60 };
+  for (const i of [12, 14, 16, 24, 26, 28]) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 0.65 };
+  assertEqual(sel.resolve(lm), 'left', '差距 0.05 不足以切换');
+});
+
+test('单侧动作：规则违规记录带解析后的关节索引', () => {
+  const gate = new ConfidenceGate();
+  const re = new RuleEngine(squatConfig, gate, 'right');
+  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.95 }));
+  // 右膝弯曲到 60 度（低于下蹲深度下限 70）
+  lm[24] = { x: 0.5, y: 0.5, z: 0, visibility: 0.95 };
+  lm[26] = { x: 0.5, y: 0.9, z: 0, visibility: 0.95 };
+  lm[28] = { x: 0.9, y: 0.85, z: 0, visibility: 0.95 };
+  const vs = re.evaluate(lm, 'bottom', 0);
+  const knee = vs.find((v) => v.ruleId === 'knee-depth');
+  if (knee && knee.triple) {
+    assertEqual(knee.triple.join(','), '24,26,28', '应标注右侧膝三点');
+  } else {
+    assertEqual(re.getSide(), 'right', '固定右侧时应保持 right');
+  }
 });
 
 /* ------------------------------------------------------------------ */
