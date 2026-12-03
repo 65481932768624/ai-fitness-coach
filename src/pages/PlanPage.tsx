@@ -48,6 +48,23 @@ export function PlanPage(): JSX.Element {
           </p>
         </div>
 
+        {/* 自建入口 */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-paper-pure px-4 py-3">
+          <div>
+            <p className="text-[12.5px] font-medium text-ink-900">不想按推荐来？</p>
+            <p className="mt-0.5 text-[11px] text-ink-400">
+              从动作库里自己挑动作，调组数、次数和顺序，存成自己的计划。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/plan-builder')}
+            className="shrink-0 rounded-full bg-deep px-4 py-2 text-[12px] font-medium text-lime transition hover:opacity-90"
+          >
+            自建计划
+          </button>
+        </div>
+
         {/* 方案切换 */}
         <div className="mt-7 flex flex-wrap gap-2">
           {PLAN_OPTIONS.map((p) => {

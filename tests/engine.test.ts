@@ -25,6 +25,7 @@ import { PAIRS, TRIPLES } from '../src/constants/landmarks';
 import { isMirroredFacing, resolveFacing } from '../src/utils/cameraFacing';
 import { isSameSettings } from '../src/hooks/useSpeech';
 import { mirrorIndex, mirrorTriple, SideSelector, tripleForSide } from '../src/utils/sideResolver';
+import { createEmptyPlan, isValidItem, makeRowId, sanitizePlan, totalSets } from '../src/store/customPlanStore';
 import type { Landmark } from '../src/types/pose';
 import type { ExerciseConfig } from '../src/types/exercise';
 
@@ -985,6 +986,82 @@ test('单侧动作：规则违规记录带解析后的关节索引', () => {
   } else {
     assertEqual(re.getSide(), 'right', '固定右侧时应保持 right');
   }
+});
+
+
+/* ------------------------------------------------------------------ */
+/* T2.11 自建计划存储                                                  */
+/* ------------------------------------------------------------------ */
+
+suite('T2.11 自建计划存储');
+
+test('新计划结构完整', () => {
+  const p = createEmptyPlan('测试');
+  assertEqual(typeof p.id, 'string', '应有 id');
+  assertEqual(p.name, '测试', '名称应保留');
+  assertEqual(Array.isArray(p.items), true, 'items 应为数组');
+  assertEqual(totalSets(p), 0, '空计划组数为 0');
+});
+
+test('行 id 唯一', () => {
+  const ids = new Set(Array.from({ length: 50 }, () => makeRowId()));
+  assertEqual(ids.size, 50, '50 次生成不应重复');
+});
+
+test('组数合法区间 1–12', () => {
+  assertEqual(isValidItem({ rowId: 'a', exerciseId: 'squat', sets: 1, reps: '10' }), true, '1 组合法');
+  assertEqual(isValidItem({ rowId: 'a', exerciseId: 'squat', sets: 12, reps: '10' }), true, '12 组合法');
+  assertEqual(isValidItem({ rowId: 'a', exerciseId: 'squat', sets: 0, reps: '10' }), false, '0 组非法');
+  assertEqual(isValidItem({ rowId: 'a', exerciseId: 'squat', sets: 13, reps: '10' }), false, '13 组非法');
+});
+
+test('脏数据被收敛成合法计划', () => {
+  const raw = {
+    id: 'x',
+    name: '  ',
+    items: [
+      { rowId: 'r1', exerciseId: 'squat', sets: 99, reps: '' },
+      { rowId: 'r2', exerciseId: '', sets: 3, reps: '10' },
+      { exerciseId: 'benchpress', sets: 'abc', reps: 'x'.repeat(50) },
+      null,
+      'oops',
+    ],
+  };
+  const p = sanitizePlan(raw);
+  assertEqual(p !== null, true, '应返回合法计划');
+  if (p) {
+    assertEqual(p.name, '未命名计划', '空名应替换');
+    assertEqual(p.items.length, 2, '无 exerciseId 的应丢弃');
+    assertEqual(p.items[0].sets, 12, '99 组应钳制到 12');
+    assertEqual(p.items[0].reps, '10', '空次数应给默认值');
+    assertEqual(p.items[1].sets, 3, '非数字组数应回退 3');
+    assertEqual(p.items[1].reps.length <= 16, true, '次数应截断');
+  }
+});
+
+test('非对象输入返回 null', () => {
+  assertEqual(sanitizePlan(null), null, 'null');
+  assertEqual(sanitizePlan('x'), null, '字符串');
+  assertEqual(sanitizePlan({}), null, '缺 id');
+});
+
+test('行数上限 40', () => {
+  const items = Array.from({ length: 60 }, () => ({
+    rowId: makeRowId(), exerciseId: 'squat', sets: 3, reps: '10',
+  }));
+  const p = sanitizePlan({ id: 'x', name: 'n', items });
+  assertEqual(p?.items.length, 40, '应截断到 40 行');
+});
+
+test('总组数累加正确', () => {
+  const p = sanitizePlan({
+    id: 'x', name: 'n',
+    items: [
+      { rowId: 'a', exerciseId: 'squat', sets: 3, reps: '10' },
+      { rowId: 'b', exerciseId: 'benchpress', sets: 4, reps: '8' },
+    ],
+  });
+  assertEqual(p ? totalSets(p) : -1, 7, '3+4=7');
 });
 
 /* ------------------------------------------------------------------ */

@@ -57,3 +57,6 @@ export const STORAGE_SESSIONS_KEY = `${STORAGE_PREFIX}sessions.v1`;
 
 /** 语音偏好存储 key */
 export const STORAGE_SPEECH_KEY = `${STORAGE_PREFIX}speech.v1`;
+
+/** 用户自建训练计划存储 key */
+export const STORAGE_CUSTOM_PLANS_KEY = `${STORAGE_PREFIX}customPlans.v1`;
