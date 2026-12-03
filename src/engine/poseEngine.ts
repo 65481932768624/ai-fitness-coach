@@ -28,6 +28,7 @@ import { FeedbackManager } from './feedbackManager';
 import { PoseDetector } from './poseDetector';
 import { RepCounter } from './repCounter';
 import { RuleEngine } from './ruleEngine';
+import { inferTempoConfig, TempoMonitor } from './tempoMonitor';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
 
@@ -43,10 +44,13 @@ export class PoseEngine {
   private scoring: ScoringEngine | null = null;
   private feedback: FeedbackManager;
   private coaching: CoachingManager;
+  private tempo: TempoMonitor | null = null;
   private renderer: CanvasRenderer;
 
   private config: ExerciseConfig | null = null;
   private video: HTMLVideoElement | null = null;
+  /** 上一次同步给角度计算的宽高比，避免每帧重复写入 */
+  private lastAspectRatio = 0;
 
   private rafId = 0;
   private status: EngineStatus = 'idle';
@@ -108,9 +112,15 @@ export class PoseEngine {
     this.config = config;
     this.video = video;
 
-    // 更新全局宽高比，保证角度计算准确
+    // 更新全局宽高比，保证角度计算准确。
+    // 若此刻元数据还没就绪（videoWidth 为 0），留给 syncAspectRatio() 在
+    // 后续帧里补上，不要在这里用默认值蒙一个。
     if (video.videoWidth > 0 && video.videoHeight > 0) {
-      setVideoAspectRatio(video.videoWidth / video.videoHeight);
+      const ratio = video.videoWidth / video.videoHeight;
+      this.lastAspectRatio = ratio;
+      setVideoAspectRatio(ratio);
+    } else {
+      this.lastAspectRatio = 0;
     }
 
     this.renderer.attach(canvas);
@@ -123,6 +133,13 @@ export class PoseEngine {
     this.scoring = new ScoringEngine(config.scoring, config.rules);
     this.repCounter = config.mode === 'reps' && config.repCounter
       ? new RepCounter(config.repCounter, this.gate, side)
+      : null;
+    /*
+     * 节奏监控：角度规则抓不到「甩、弹、失控」，只有时间维度能抓。
+     * 只在计次动作里启用，静态动作没有节奏概念。
+     */
+    this.tempo = config.mode === 'reps'
+      ? new TempoMonitor(inferTempoConfig(config.repCounter?.minRepIntervalMs))
       : null;
 
     this.resetSessionStats();
@@ -143,6 +160,7 @@ export class PoseEngine {
     this.lastSnapshot = PoseEngine.emptySnapshot();
     this.repCounter?.reset();
     this.coaching.reset();
+    this.tempo?.reset();
   }
 
   /**
@@ -290,11 +308,46 @@ export class PoseEngine {
     this.rafId = requestAnimationFrame(this.loop);
   };
 
+  /**
+   * 校验并同步视频宽高比。
+   *
+   * videoWidth 在元数据就绪前是 0，切换摄像头时也会短暂变化，
+   * 所以不能只在 init() 里读一次。这里每帧比对，只在真正变化时写入，
+   * 避免无意义的全局赋值。
+   */
+  private syncAspectRatio(): void {
+    const video = this.video;
+    if (!video) {
+      return;
+    }
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    if (w <= 0 || h <= 0) {
+      return;
+    }
+    const ratio = w / h;
+    if (Math.abs(ratio - this.lastAspectRatio) < 1e-3) {
+      return;
+    }
+    this.lastAspectRatio = ratio;
+    setVideoAspectRatio(ratio);
+  }
+
   /** 处理单帧 */
   private processFrame(now: number): void {
     if (!this.video || !this.config) {
       return;
     }
+
+    /*
+     * 宽高比必须在每帧校验，不能只在 init() 时读一次。
+     *
+     * 原因：init() 可能在 video 元数据就绪前就被调用（videoWidth 为 0），
+     * 那时会退回默认的 16/9。而手机前置摄像头常见是 4:3，
+     * 用错比例会让 vAngle（躯干前倾）出现 5–8° 的系统性偏差，
+     * 切换摄像头后也不会自动纠正。这里每帧比对，变了就更新。
+     */
+    this.syncAspectRatio();
 
     const result = this.detector.detect(this.video, now);
 
@@ -354,6 +407,16 @@ export class PoseEngine {
       this.currentRepViolations = [];
       this.lastRepEndMs = now;
       currentScore = score;
+
+      /*
+       * 节奏判定：只看关节角度永远发现不了「甩上去的」。
+       * 一次动作做完才评估一次，且同类问题每轮训练只提一次，
+       * 所以不会变成每一下都念的噪音。
+       */
+      const tempoVerdict = this.tempo?.record(durationMs);
+      if (tempoVerdict) {
+        this.feedback.speak(tempoVerdict.message, now);
+      }
     }
 
     // 语音反馈

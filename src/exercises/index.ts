@@ -20,6 +20,7 @@ import { pushupConfig } from './pushup';
 import { squatConfig } from './squat';
 import { LIBRARY } from './library.generated';
 import { LIBRARY2 } from './library2.generated';
+import { withInferredPhases } from '../utils/phaseInference';
 export type { LibraryEntry } from './library-types';
 
 /** 动作注册表：id → 配置（手写旗舰动作优先） */
@@ -61,7 +62,15 @@ export function buildExercise(entry: LibraryEntry): ExerciseConfig {
     family: entry.family,
     side: entry.motion?.side ?? 'auto',
     mode: entry.mode,
-    rules: entry.rules,
+    /*
+     * 补全规则的生效阶段。
+     *
+     * 生成器产出的规则没写 activePhases，导致「顶端」和「底端」两条
+     * 互斥区间的规则每帧同时生效，标准动作也被判违规。
+     * 这里从 repCounter 的阶段区间反推，只给确实属于某阶段的规则加过滤，
+     * 全程姿态规则（如身体直线、肘部恒定微曲）保持不过滤。
+     */
+    rules: withInferredPhases(entry.rules, entry.repCounter),
     repCounter: entry.repCounter ?? null,
     hold: entry.hold,
     scoring: entry.scoring ?? { baseScore: 100, errorPenalty: 12, warnPenalty: 6, minScore: 0 },

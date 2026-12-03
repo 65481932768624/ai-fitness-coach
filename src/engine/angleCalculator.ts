@@ -96,8 +96,17 @@ export function calcVerticalAngle(a: Landmark, b: Landmark): number {
 }
 
 /**
- * 计算两点水平距离（归一化 x 差值绝对值）。
+ * 计算两点水平距离（占画面宽度的百分比）。
  * 用于判断膝盖内扣等横向对齐问题。
+ *
+ * 注意：这里返回的是「占画面宽度百分比」，不是像素距离，也不是
+ * 与身高归一化的距离。因此同一姿势在不同取景距离/焦段下读数会变，
+ * 必须配合足够宽的容差区间使用（见 knee-align 等规则的区间）。
+ *
+ * 不乘宽高比是刻意的：x 本身就是按画面宽度归一化的，横向比例
+ * 直接反映「两点在画面里占多宽」，这正是膝内扣判据想表达的意思。
+ * 而 vAngle 描述的是真实空间中的倾斜角，必须还原宽高比才准。
+ * 两者量纲不同，不可混用同一套假设。
  */
 export function calcHorizontalDistance(a: Landmark, b: Landmark): number {
   return Math.abs(a.x - b.x);

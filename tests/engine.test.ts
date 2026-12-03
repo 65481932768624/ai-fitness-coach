@@ -19,9 +19,13 @@ import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
-import { EXERCISE_REGISTRY, EXERCISE_LIST, getExercise, isExerciseId } from '../src/exercises/index';
+import { EXERCISE_REGISTRY, EXERCISE_LIST, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
 import { squatConfig } from '../src/exercises/squat';
-import { PAIRS, TRIPLES } from '../src/constants/landmarks';
+import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
+import { LIBRARY2 } from '../src/exercises/library2.generated';
+import { inferActivePhases } from '../src/utils/phaseInference';
+import { inferTempoConfig, TempoMonitor } from '../src/engine/tempoMonitor';
+import { PAIRS, TRIPLES, LM } from '../src/constants/landmarks';
 import { isMirroredFacing, resolveFacing } from '../src/utils/cameraFacing';
 import { isSameSettings } from '../src/hooks/useSpeech';
 import { mirrorIndex, mirrorTriple, SideSelector, tripleForSide } from '../src/utils/sideResolver';
@@ -29,7 +33,7 @@ import { createEmptyPlan, isValidItem, makeRowId, sanitizePlan, totalSets } from
 import { CoachingManager } from '../src/engine/coachingManager';
 import { COACHING_INTERVAL_MS } from '../src/constants/config';
 import type { Landmark } from '../src/types/pose';
-import type { ExerciseConfig } from '../src/types/exercise';
+import type { ExerciseConfig, JointRule, RepCounterConfig } from '../src/types/exercise';
 
 /* ------------------------------------------------------------------ */
 /* 极简测试框架                                                        */
@@ -1130,6 +1134,218 @@ test('默认间隔是 8 秒，且构造器真的用了这个默认值', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* T2.13 阶段推断（防「标准动作被判违规」回归）                        */
+/* ------------------------------------------------------------------ */
+
+suite('T2.13 阶段推断');
+
+test('顶端规则被推断为只在 top 生效', () => {
+  const rule: JointRule = {
+    id: 'lockout',
+    label: '顶端微曲',
+    triple: TRIPLES.LEFT_ELBOW,
+    targetRange: [145, 172],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'warn',
+    weight: 25,
+  };
+  const rc: RepCounterConfig = {
+    phases: [
+      { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+      { phase: 'moving', label: '中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [100, 145] } },
+      { phase: 'bottom', label: '屈', condition: { triple: TRIPLES.LEFT_ELBOW, range: [50, 100] } },
+    ],
+    completePhase: 'top',
+    requiredIntermediatePhase: 'bottom',
+  };
+  const phases = inferActivePhases(rule, rc);
+  assertEqual(JSON.stringify(phases), JSON.stringify(['top']), '应推断为 top');
+});
+
+test('底端规则被推断为只在 bottom 生效', () => {
+  const rule: JointRule = {
+    id: 'bottom-depth',
+    label: '下放深度',
+    triple: TRIPLES.LEFT_ELBOW,
+    targetRange: [50, 100],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'error',
+    weight: 35,
+  };
+  const rc: RepCounterConfig = {
+    phases: [
+      { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+      { phase: 'moving', label: '中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [100, 145] } },
+      { phase: 'bottom', label: '屈', condition: { triple: TRIPLES.LEFT_ELBOW, range: [50, 100] } },
+    ],
+    completePhase: 'top',
+    requiredIntermediatePhase: 'bottom',
+  };
+  assertEqual(JSON.stringify(inferActivePhases(rule, rc)), JSON.stringify(['bottom']), '应推断为 bottom');
+});
+
+test('跨阶段的全程约束不被过滤（如肘部恒定微曲）', () => {
+  const rule: JointRule = {
+    id: 'elbow-hold',
+    label: '肘部微曲',
+    triple: TRIPLES.LEFT_ELBOW,
+    targetRange: [120, 165],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'warn',
+    weight: 40,
+  };
+  const rc: RepCounterConfig = {
+    phases: [
+      { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+      { phase: 'moving', label: '中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [100, 145] } },
+      { phase: 'bottom', label: '屈', condition: { triple: TRIPLES.LEFT_ELBOW, range: [50, 100] } },
+    ],
+    completePhase: 'top',
+    requiredIntermediatePhase: 'bottom',
+  };
+  assertEqual(inferActivePhases(rule, rc), undefined, '跨阶段规则应保持全程生效');
+});
+
+test('三元组与任何阶段都不同时不过滤（全程姿态规则）', () => {
+  const rule: JointRule = {
+    id: 'body-line',
+    label: '身体直线',
+    triple: { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP, c: LM.LEFT_ANKLE },
+    targetRange: [160, 180],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'error',
+    weight: 30,
+  };
+  const rc: RepCounterConfig = {
+    phases: [
+      { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+      { phase: 'bottom', label: '屈', condition: { triple: TRIPLES.LEFT_ELBOW, range: [50, 100] } },
+    ],
+    completePhase: 'top',
+    requiredIntermediatePhase: 'bottom',
+  };
+  assertEqual(inferActivePhases(rule, rc), undefined, '不同三元组应保持全程');
+});
+
+test('已声明 activePhases 的规则原样保留', () => {
+  const rule: JointRule = {
+    id: 'x',
+    label: 'x',
+    triple: TRIPLES.LEFT_ELBOW,
+    targetRange: [50, 100],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'warn',
+    weight: 10,
+    activePhases: ['moving'],
+  };
+  assertEqual(JSON.stringify(inferActivePhases(rule, null)), JSON.stringify(['moving']), '应尊重原声明');
+});
+
+test('vAngle / hDist 度量不参与阶段推断', () => {
+  const rule: JointRule = {
+    id: 'torso-lean',
+    label: '躯干前倾',
+    triple: PAIRS.LEFT_TORSO_AXIS,
+    targetRange: [5, 40],
+    messageLow: 'a',
+    messageHigh: 'b',
+    severity: 'warn',
+    weight: 25,
+    metric: 'vAngle',
+  };
+  const rc: RepCounterConfig = {
+    phases: [
+      { phase: 'top', label: '上', condition: { triple: PAIRS.LEFT_TORSO_AXIS as never, range: [5, 40] } },
+    ],
+    completePhase: 'top',
+    requiredIntermediatePhase: 'top',
+  };
+  assertEqual(inferActivePhases(rule, rc), undefined, '不同量纲不能拿来推断');
+});
+
+test('全库不存在「互斥区间同时生效」的动作', () => {
+  const all = [...GENERATED_LIBRARY, ...LIBRARY2];
+  const broken: string[] = [];
+  for (const entry of all) {
+    const cfg = buildExercise(entry);
+    const always = (cfg.rules ?? []).filter((r) => !r.activePhases || r.activePhases.length === 0);
+    for (let i = 0; i < always.length; i++) {
+      for (let j = i + 1; j < always.length; j++) {
+        const a = always[i];
+        const b = always[j];
+        const sameTriple =
+          a.triple.a === b.triple.a && a.triple.b === b.triple.b && ('c' in a.triple ? a.triple.c : -1) === ('c' in b.triple ? b.triple.c : -1);
+        if (!sameTriple) continue;
+        if ((a.metric ?? 'angle') !== (b.metric ?? 'angle')) continue;
+        const overlap = Math.min(a.targetRange[1], b.targetRange[1]) - Math.max(a.targetRange[0], b.targetRange[0]);
+        if (overlap < 0) broken.push(`${entry.id}:${a.id} vs ${b.id}`);
+      }
+    }
+  }
+  assertEqual(broken.length, 0, `仍有互斥规则同时生效：${broken.slice(0, 5).join(', ')}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.14 节奏监控（时间维度的动作质量）                                */
+/* ------------------------------------------------------------------ */
+
+suite('T2.14 节奏监控');
+
+test('单次过快触发提示', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000 });
+  const v = tm.record(500); // 远低于 1200×0.6=720
+  assertEqual(v?.kind, 'too-fast', '应判过快');
+  assertEqual(!!v?.message, true, '应有文案');
+});
+
+test('正常速度不提示', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000 });
+  assertEqual(tm.record(2000), null, '正常速度不应提示');
+});
+
+test('同类节奏问题只提示一次', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000 });
+  const a = tm.record(400);
+  const b = tm.record(400);
+  assertEqual(a?.kind, 'too-fast', '第一次应提示');
+  assertEqual(b, null, '第二次应静默');
+});
+
+test('组内加速趋势能识别', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000, minSamplesForTrend: 4 });
+  tm.record(3000);
+  tm.record(3000);
+  tm.record(1000); // 后半段明显变快
+  const v = tm.record(1000);
+  assertEqual(v?.kind, 'accelerating', '应识别出加速');
+});
+
+test('样本不足时不做趋势判断', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000, minSamplesForTrend: 6 });
+  tm.record(3000);
+  assertEqual(tm.record(1000), null, '样本不足不应下结论');
+});
+
+test('reset 清空历史与已提示记录', () => {
+  const tm = new TempoMonitor({ minRepMs: 1200, maxRepMs: 6000 });
+  tm.record(400);
+  tm.reset();
+  assertEqual(tm.getHistory().length, 0, '历史应清空');
+  assertEqual(tm.record(400)?.kind, 'too-fast', '重置后应可再提示');
+});
+
+test('从 minRepIntervalMs 推断节奏配置', () => {
+  const cfg = inferTempoConfig(900);
+  assertEqual(cfg.minRepMs >= 600, true, '下限不应过低');
+  assertEqual(cfg.maxRepMs > cfg.minRepMs, true, '上限应大于下限');
+});
+
+/* ------------------------------------------------------------------ */
 /* 输出结果                                                            */
 /* ------------------------------------------------------------------ */
 const passed = results.filter((r) => r.pass).length;
@@ -1147,3 +1363,4 @@ console.log('==========================================\n');
 if (failed > 0) {
   process.exitCode = 1;
 }
+
