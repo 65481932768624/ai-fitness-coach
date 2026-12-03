@@ -19,6 +19,13 @@ export interface CameraViewProps {
   /** 画布渲染分辨率高（px），默认 720 */
   renderHeight?: number;
   /**
+   * 画面框宽高比。默认 4/3，比 16/9 更高，方便看全身。
+   *
+   * 视频与 canvas 都用 object-contain：容器比例和画面比例不一致时
+   * 按比例留边而不是裁切，保证骨架不会和画面对错位。
+   */
+  aspectRatio?: number;
+  /**
    * 画面是否水平镜像。
    *
    * 前置摄像头镜像更符合「照镜子」，后置摄像头必须不镜像，
@@ -35,27 +42,38 @@ export function CameraView({
   canvasRef,
   renderWidth = 1280,
   renderHeight = 720,
+  aspectRatio = 4 / 3,
   mirrored = true,
   overlay,
 }: CameraViewProps): JSX.Element {
   const flip = mirrored ? 'scaleX(-1)' : undefined;
+
+  /*
+   * canvas 的内部像素比例必须和容器一致，否则骨架会被 CSS 拉伸变形。
+   * 保持宽度 1280，按容器比例反推高度；同时不低于 720，避免分辨率下降。
+   */
+  const canvasWidth = renderWidth;
+  const canvasHeight = Math.max(renderHeight, Math.round(renderWidth / aspectRatio));
 
   return (
     <div className="relative">
       {/* 边缘辉光 */}
       <div className="pointer-events-none absolute -inset-px rounded-panel bg-aqua/25 blur-[16px]" />
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-panel border border-aqua/35 bg-deep-800 shadow-frame">
+      <div
+        className="relative w-full overflow-hidden rounded-panel border border-aqua/35 bg-deep-800 shadow-frame"
+        style={{ aspectRatio: String(aspectRatio) }}
+      >
         <video
           ref={videoRef}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
           style={{ transform: flip }}
           playsInline
           muted
           autoPlay
         />
         <div style={{ transform: flip }} className="absolute inset-0">
-          <SkeletonCanvas canvasRef={canvasRef} width={renderWidth} height={renderHeight} />
+          <SkeletonCanvas canvasRef={canvasRef} width={canvasWidth} height={canvasHeight} />
         </div>
 
         {/* 顶部内高光：让边框看起来是"通电"的 */}
