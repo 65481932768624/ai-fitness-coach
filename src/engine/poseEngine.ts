@@ -20,7 +20,7 @@ import type {
   SessionSummary,
 } from '../types/training';
 import { generateId } from '../utils/format';
-import { setVideoAspectRatio } from './angleCalculator';
+import { calcJointAngle, setVideoAspectRatio } from './angleCalculator';
 import { CanvasRenderer } from './canvasRenderer';
 import { CoachingManager } from './coachingManager';
 import { ConfidenceGate } from './confidenceGate';
@@ -29,6 +29,7 @@ import { PoseDetector } from './poseDetector';
 import { RepCounter } from './repCounter';
 import { RuleEngine } from './ruleEngine';
 import { inferTempoConfig, TempoMonitor } from './tempoMonitor';
+import { inferShapeConfig, pickDominantTriple, ShapeMonitor } from './shapeMonitor';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
 
@@ -45,6 +46,9 @@ export class PoseEngine {
   private feedback: FeedbackManager;
   private coaching: CoachingManager;
   private tempo: TempoMonitor | null = null;
+  private shape: ShapeMonitor | null = null;
+  /** 形态监控用的主导关节三点，初始化时从规则推断 */
+  private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
 
   private config: ExerciseConfig | null = null;
@@ -141,6 +145,14 @@ export class PoseEngine {
     this.tempo = config.mode === 'reps'
       ? new TempoMonitor(inferTempoConfig(config.repCounter?.minRepIntervalMs))
       : null;
+    /*
+     * 形态监控：角度规则只看单帧是否合规，抓不到「抖、半程、卡住」——
+     * 这三类错误的单帧角度可能全程合法，错的是整条曲线的形状。
+     * 主导关节从规则里自动挑（区间最宽的三点规则）。
+     */
+    const dominant = pickDominantTriple(config.rules);
+    this.shapeTriple = dominant && 'c' in dominant ? dominant : null;
+    this.shape = this.shapeTriple ? new ShapeMonitor(inferShapeConfig()) : null;
 
     this.resetSessionStats();
     await this.detector.init(modelPath);
@@ -161,6 +173,7 @@ export class PoseEngine {
     this.repCounter?.reset();
     this.coaching.reset();
     this.tempo?.reset();
+    this.shape?.reset();
   }
 
   /**
@@ -375,6 +388,19 @@ export class PoseEngine {
   private processRepFrame(landmarks: Landmark[], now: number): void {
     if (!this.repCounter || !this.ruleEngine || !this.scoring || !this.config) {
       return;
+    }
+
+    /*
+     * 形态监控：每帧喂一次主导关节角度。
+     * 必须在规则判定之前——它看的是「曲线形状」，
+     * 与单帧是否违规无关，所以不受规则结果影响。
+     */
+    if (this.shape && this.shapeTriple) {
+      const angle = calcJointAngle(landmarks, this.shapeTriple);
+      const shapeVerdict = this.shape.push(angle);
+      if (shapeVerdict) {
+        this.feedback.speak(shapeVerdict.message, now);
+      }
     }
 
     const state: RepCounterState = this.repCounter.update(landmarks, now);

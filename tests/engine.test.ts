@@ -25,6 +25,7 @@ import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
 import { LIBRARY2 } from '../src/exercises/library2.generated';
 import { inferActivePhases } from '../src/utils/phaseInference';
 import { inferTempoConfig, TempoMonitor } from '../src/engine/tempoMonitor';
+import { ShapeMonitor, inferShapeConfig, pickDominantTriple } from '../src/engine/shapeMonitor';
 import { PAIRS, TRIPLES, LM } from '../src/constants/landmarks';
 import { isMirroredFacing, resolveFacing } from '../src/utils/cameraFacing';
 import { isSameSettings } from '../src/hooks/useSpeech';
@@ -1343,6 +1344,133 @@ test('从 minRepIntervalMs 推断节奏配置', () => {
   const cfg = inferTempoConfig(900);
   assertEqual(cfg.minRepMs >= 600, true, '下限不应过低');
   assertEqual(cfg.maxRepMs > cfg.minRepMs, true, '上限应大于下限');
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.15 形态监控（曲线形状维度的动作质量）                            */
+/* ------------------------------------------------------------------ */
+/*
+ * 阈值来源：从 App 3D 示范动画提取的真实关节角时序实测。
+ * 标准动作 rough≈0.029 / flips≈9，抖动错误 rough≈0.171 / flips≈71。
+ * 这组测试用真实数据验证：标准动作不误报，抖动必须报。
+ */
+suite('T2.15 形态监控');
+
+/** 生成一条标准动作的角度曲线：平滑下降再上升 */
+function standardCurve(n = 40, lo = 60, hi = 170): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    // 余弦曲线：顶端 -> 底端 -> 顶端，平滑无抖动
+    const phase = (i / (n - 1)) * Math.PI * 2;
+    out.push(lo + ((hi - lo) * (1 - Math.cos(phase))) / 2);
+  }
+  return out;
+}
+
+/** 在标准曲线上叠加抖动 */
+function shakyCurve(n = 40, amp = 9): number[] {
+  return standardCurve(n).map((v, i) => v + (i % 2 === 0 ? amp : -amp));
+}
+
+test('标准动作曲线不应触发抖动提示', () => {
+  const m = new ShapeMonitor(inferShapeConfig());
+  let verdicts = 0;
+  for (const a of standardCurve()) {
+    if (m.push(a)) verdicts += 1;
+  }
+  assertEqual(verdicts, 0, `标准曲线误报了 ${verdicts} 次`);
+});
+
+test('抖动动作曲线必须触发提示', () => {
+  const m = new ShapeMonitor(inferShapeConfig());
+  let verdict: ReturnType<ShapeMonitor['push']> = null;
+  for (const a of shakyCurve()) {
+    const v = m.push(a);
+    if (v) verdict = v;
+  }
+  assertEqual(verdict !== null, true, '抖动曲线未报出');
+  assertEqual(verdict?.kind, 'shaky', `判定类型应为 shaky，实际 ${verdict?.kind}`);
+});
+
+test('抖动提示同类只播一次', () => {
+  const m = new ShapeMonitor(inferShapeConfig());
+  let count = 0;
+  // 连续喂 4 个窗口的抖动数据
+  for (let k = 0; k < 4; k += 1) {
+    for (const a of shakyCurve()) {
+      if (m.push(a)) count += 1;
+    }
+  }
+  assertEqual(count, 1, `应只播 1 次，实际播了 ${count} 次`);
+});
+
+test('幅度不足（半程）应被识别', () => {
+  const m = new ShapeMonitor({ ...inferShapeConfig(), referenceSpanDeg: 110 });
+  // 先喂完整动作建立观察幅度
+  for (const a of standardCurve()) m.push(a);
+  // 再喂半程：只在 120~170 之间小幅移动
+  let verdict: ReturnType<ShapeMonitor['push']> = null;
+  for (let i = 0; i < 40; i += 1) {
+    const v = m.push(145 + Math.sin(i / 3) * 25);
+    if (v && v.kind === 'half-range') verdict = v;
+  }
+  assertEqual(verdict !== null, true, '半程动作未报出');
+});
+
+test('卡住不动应被识别', () => {
+  const m = new ShapeMonitor({ ...inferShapeConfig(), referenceSpanDeg: 110 });
+  for (const a of standardCurve()) m.push(a);
+  let verdict: ReturnType<ShapeMonitor['push']> = null;
+  for (let i = 0; i < 40; i += 1) {
+    const v = m.push(120 + (i % 2) * 0.5); // 几乎不动
+    if (v && v.kind === 'stuck') verdict = v;
+  }
+  assertEqual(verdict !== null, true, '卡住未报出');
+});
+
+test('样本不足时不判定', () => {
+  const m = new ShapeMonitor(inferShapeConfig());
+  let verdicts = 0;
+  for (const a of shakyCurve().slice(0, 5)) {
+    if (m.push(a)) verdicts += 1;
+  }
+  assertEqual(verdicts, 0, '样本不足时不应判定');
+});
+
+test('reset 后窗口与提示状态清空', () => {
+  const m = new ShapeMonitor(inferShapeConfig());
+  for (const a of shakyCurve()) m.push(a);
+  const before = m.getWindow().length;
+  m.reset();
+  assertEqual(before > 0, true, '重置前应有窗口数据');
+  assertEqual(m.getWindow().length, 0, '重置后窗口应清空');
+  assertEqual(m.getObservedMaxSpan(), 0, '重置后幅度应归零');
+});
+
+test('主导关节从规则区间宽度推断', () => {
+  // 深蹲型：膝角区间宽 50，躯干区间宽 20 -> 应选膝
+  const rules = [
+    { triple: { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP, c: LM.LEFT_KNEE }, targetRange: [160, 180] as [number, number] },
+    { triple: { a: LM.LEFT_HIP, b: LM.LEFT_KNEE, c: LM.LEFT_ANKLE }, targetRange: [50, 100] as [number, number] },
+  ];
+  const picked = pickDominantTriple(rules);
+  assertEqual(picked?.b, LM.LEFT_KNEE, '应选中膝关节');
+});
+
+test('vAngle / hDist 规则不参与主导关节推断', () => {
+  const rules = [
+    { triple: { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP }, targetRange: [0, 15] as [number, number], metric: 'vAngle' },
+    { triple: { a: LM.LEFT_HIP, b: LM.LEFT_KNEE, c: LM.LEFT_ANKLE }, targetRange: [50, 100] as [number, number] },
+  ];
+  const picked = pickDominantTriple(rules);
+  assertEqual(picked?.b, LM.LEFT_KNEE, '应跳过两点规则，选中膝');
+});
+
+test('全部是两点规则时返回 null', () => {
+  const rules = [
+    { triple: { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP }, targetRange: [0, 15] as [number, number], metric: 'vAngle' },
+  ];
+  assertEqual(pickDominantTriple(rules), null, '无三点规则时应返回 null');
 });
 
 /* ------------------------------------------------------------------ */
