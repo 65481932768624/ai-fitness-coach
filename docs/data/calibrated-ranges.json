@@ -1,0 +1,112 @@
+{
+  "bridge": {
+    "shin-vertical": [
+      60,
+      100
+    ]
+  },
+  "crunch": {
+    "crunch-up": [
+      110,
+      145
+    ]
+  },
+  "curl": {
+    "curl-top": [
+      26,
+      70
+    ]
+  },
+  "dip": {
+    "bottom-depth": [
+      50,
+      100
+    ]
+  },
+  "front-raise": {
+    "arm-height": [
+      60,
+      100
+    ]
+  },
+  "hinge": {
+    "hip-hinge": [
+      50,
+      110
+    ]
+  },
+  "lateral-raise": {
+    "arm-height": [
+      60,
+      100
+    ]
+  },
+  "leg-press": {
+    "knee-depth": [
+      50,
+      100
+    ]
+  },
+  "lunge": {
+    "front-knee": [
+      55,
+      105
+    ],
+    "torso-upright": [
+      0,
+      30
+    ]
+  },
+  "press": {
+    "arm-angle": [
+      25,
+      75
+    ],
+    "bottom-depth": [
+      50,
+      100
+    ]
+  },
+  "pullup-curl": {
+    "pull-up": [
+      10,
+      80
+    ]
+  },
+  "rear-delt": {
+    "arm-open": [
+      60,
+      100
+    ],
+    "torso-hinge": [
+      30,
+      51
+    ]
+  },
+  "shoulder-press": {
+    "press-bottom": [
+      60,
+      100
+    ]
+  },
+  "squat": {
+    "knee-depth": [
+      43,
+      100
+    ],
+    "torso-lean": [
+      5,
+      40
+    ]
+  },
+  "upright-row": {
+    "arm-open": [
+      60,
+      100
+    ],
+    "lift-height": [
+      60,
+      110
+    ]
+  }
+}
