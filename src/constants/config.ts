@@ -17,10 +17,11 @@ export const FEEDBACK_MIN_INTERVAL_MS = 3000;
 /**
  * 周期性动作要领的播报间隔（ms）。
  *
- * 6000 是实测手感：太短（<4s）会盖住用户的呼吸节奏，太长（>10s）
- * 一组动作练完都听不到一次提醒。6 秒大约对应 1–2 次动作循环。
+ * 8000 是实测手感：一句话念完约 2–2.5s，间隔太短（<6s）会连着念、听不出
+ * 呼吸节奏；太长（>12s）一组动作练完都听不到一次提醒。8 秒留出约 5.5s
+ * 静默，大约对应 2 次动作循环，能听清也不吵。
  */
-export const COACHING_INTERVAL_MS = 6000;
+export const COACHING_INTERVAL_MS = 8000;
 
 /** 纠错播报后，要领顺延多久再说（ms），避免抢话 */
 export const COACHING_RESUME_AFTER_ERROR_MS = 4000;

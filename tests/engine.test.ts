@@ -27,6 +27,7 @@ import { isSameSettings } from '../src/hooks/useSpeech';
 import { mirrorIndex, mirrorTriple, SideSelector, tripleForSide } from '../src/utils/sideResolver';
 import { createEmptyPlan, isValidItem, makeRowId, sanitizePlan, totalSets } from '../src/store/customPlanStore';
 import { CoachingManager } from '../src/engine/coachingManager';
+import { COACHING_INTERVAL_MS } from '../src/constants/config';
 import type { Landmark } from '../src/types/pose';
 import type { ExerciseConfig } from '../src/types/exercise';
 
@@ -1120,6 +1121,12 @@ test('间隔支持运行时切换', () => {
   assertEqual(cm.getInterval(), 4000, '过短被拒绝');
   cm.setInterval(60000);
   assertEqual(cm.getInterval(), 4000, '过长被拒绝');
+});
+
+test('默认间隔是 8 秒，且构造器真的用了这个默认值', () => {
+  assertEqual(COACHING_INTERVAL_MS, 8000, '常量应为 8000ms');
+  assertEqual(new CoachingManager().getInterval(), 8000, '默认构造应为 8 秒');
+  assertEqual(new CoachingManager().getInterval(), COACHING_INTERVAL_MS, '构造器默认值应与常量一致');
 });
 
 /* ------------------------------------------------------------------ */

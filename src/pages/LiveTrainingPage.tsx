@@ -43,7 +43,7 @@ export function LiveTrainingPage(): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engineStarting, setEngineStarting] = useState<boolean>(false);
   /** 动作要领播报间隔（秒），可在训练中调整 */
-  const [cueInterval, setCueInterval] = useState<number>(6);
+  const [cueInterval, setCueInterval] = useState<number>(8);
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   // 已累计的运行时长 + 本次运行的起点（暂停时冻结，避免计时器把暂停时间算进去）
   const elapsedBaseRef = useRef<number>(0);
@@ -401,9 +401,9 @@ export function LiveTrainingPage(): JSX.Element {
               </label>
               <div className="mt-2 flex gap-1.5">
                 {[
-                  { s: 4, l: '密' },
-                  { s: 6, l: '标准' },
-                  { s: 10, l: '疏' },
+                  { s: 5, l: '密' },
+                  { s: 8, l: '标准' },
+                  { s: 12, l: '疏' },
                   { s: 0, l: '关' },
                 ].map((o) => {
                   const on = cueInterval === o.s;
