@@ -61,6 +61,9 @@ export function Layout({ children, overlayHeader = false }: LayoutProps): JSX.El
             <NavLink to="/exercises" className={navClass}>
               动作库
             </NavLink>
+            <NavLink to="/plans" className={navClass}>
+              训练计划
+            </NavLink>
             <NavLink to="/contraindications" className={navClass}>
               禁忌查询
             </NavLink>
