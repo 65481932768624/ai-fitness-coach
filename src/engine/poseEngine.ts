@@ -257,6 +257,11 @@ export class PoseEngine {
     this.feedback.setVolume(volume);
   }
 
+  /** 动作要领播报间隔（ms）透传 */
+  setCoachingInterval(ms: number): void {
+    this.coaching.setInterval(ms);
+  }
+
   /** 重播上一条提示 */
   replayLastFeedback(): boolean {
     return this.feedback.replayLast(performance.now());

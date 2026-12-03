@@ -14,6 +14,17 @@ export const UI_UPDATE_INTERVAL_MS = 200;
 /** 同文案语音去重间隔（ms） */
 export const FEEDBACK_MIN_INTERVAL_MS = 3000;
 
+/**
+ * 周期性动作要领的播报间隔（ms）。
+ *
+ * 6000 是实测手感：太短（<4s）会盖住用户的呼吸节奏，太长（>10s）
+ * 一组动作练完都听不到一次提醒。6 秒大约对应 1–2 次动作循环。
+ */
+export const COACHING_INTERVAL_MS = 6000;
+
+/** 纠错播报后，要领顺延多久再说（ms），避免抢话 */
+export const COACHING_RESUME_AFTER_ERROR_MS = 4000;
+
 /** 判定「检测到人体」所需的最少有效关键点数 */
 export const BODY_MIN_VISIBLE_LANDMARKS = 8;
 

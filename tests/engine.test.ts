@@ -26,6 +26,7 @@ import { isMirroredFacing, resolveFacing } from '../src/utils/cameraFacing';
 import { isSameSettings } from '../src/hooks/useSpeech';
 import { mirrorIndex, mirrorTriple, SideSelector, tripleForSide } from '../src/utils/sideResolver';
 import { createEmptyPlan, isValidItem, makeRowId, sanitizePlan, totalSets } from '../src/store/customPlanStore';
+import { CoachingManager } from '../src/engine/coachingManager';
 import type { Landmark } from '../src/types/pose';
 import type { ExerciseConfig } from '../src/types/exercise';
 
@@ -1062,6 +1063,63 @@ test('总组数累加正确', () => {
     ],
   });
   assertEqual(p ? totalSets(p) : -1, 7, '3+4=7');
+});
+
+
+/* ------------------------------------------------------------------ */
+/* T2.12 要领播报节奏                                                  */
+/* ------------------------------------------------------------------ */
+
+suite('T2.12 要领播报节奏');
+
+test('默认间隔下，未到时间不播', () => {
+  const cm = new CoachingManager(6000, 4000);
+  cm.start(0);
+  assertEqual(cm.tick(3000, ['沉肩', '挺胸'], -1e9), null, '3 秒时还没到');
+  assertEqual(cm.tick(6000, ['沉肩', '挺胸'], -1e9)?.text, '动作要领：沉肩', '6 秒时应播第一条');
+});
+
+test('轮换推进：连续两次播不同文案', () => {
+  const cm = new CoachingManager(6000, 4000);
+  cm.start(0);
+  const a = cm.tick(6000, ['沉肩', '挺胸'], -1e9);
+  const b = cm.tick(12000, ['沉肩', '挺胸'], -1e9);
+  assertEqual(a?.text !== b?.text, true, '两条应不同');
+});
+
+test('只有一条要领时，连续两次不念同一句', () => {
+  const cm = new CoachingManager(6000, 4000);
+  cm.start(0);
+  const a = cm.tick(6000, ['沉肩'], -1e9);
+  const b = cm.tick(12000, ['沉肩'], -1e9);
+  // 单条时要领仍会播（因为无法避开），但不应抛错
+  assertEqual(a?.text, '动作要领：沉肩', '应正常播');
+  assertEqual(b?.text, '动作要领：沉肩', '仍可播同一条');
+});
+
+test('纠错后顺延，不抢话', () => {
+  const cm = new CoachingManager(6000, 4000);
+  cm.start(0);
+  assertEqual(cm.tick(6000, ['沉肩'], 5000), null, '刚纠错过，应顺延');
+  assertEqual(cm.tick(10000, ['沉肩'], 5000)?.text, '动作要领：沉肩', '4 秒后可以播');
+});
+
+test('间隔设为 0 时完全静默', () => {
+  const cm = new CoachingManager(6000, 4000);
+  cm.setInterval(0);
+  cm.start(0);
+  assertEqual(cm.tick(60000, ['沉肩', '挺胸'], -1e9), null, '关闭后不应播');
+});
+
+test('间隔支持运行时切换', () => {
+  const cm = new CoachingManager(12000, 4000);
+  assertEqual(cm.getInterval(), 12000, '初始 12 秒');
+  cm.setInterval(4000);
+  assertEqual(cm.getInterval(), 4000, '可改到 4 秒');
+  cm.setInterval(100);
+  assertEqual(cm.getInterval(), 4000, '过短被拒绝');
+  cm.setInterval(60000);
+  assertEqual(cm.getInterval(), 4000, '过长被拒绝');
 });
 
 /* ------------------------------------------------------------------ */

@@ -42,6 +42,8 @@ export function LiveTrainingPage(): JSX.Element {
   const camera = useCamera();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engineStarting, setEngineStarting] = useState<boolean>(false);
+  /** 动作要领播报间隔（秒），可在训练中调整 */
+  const [cueInterval, setCueInterval] = useState<number>(6);
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   // 已累计的运行时长 + 本次运行的起点（暂停时冻结，避免计时器把暂停时间算进去）
   const elapsedBaseRef = useRef<number>(0);
@@ -69,6 +71,11 @@ export function LiveTrainingPage(): JSX.Element {
     }, 500);
     return () => window.clearInterval(timer);
   }, [engine.isRunning]);
+
+  // 应用要领播报间隔
+  useEffect(() => {
+    engine.engineRef.current?.setCoachingInterval(cueInterval * 1000);
+  }, [engine.engineRef, cueInterval, engine.isRunning]);
 
   // 应用语音设置到引擎
   useEffect(() => {
@@ -387,6 +394,41 @@ export function LiveTrainingPage(): JSX.Element {
                 {camera.ready ? '已连接，画面正常。' : '正在连接…'}
               </p>
             )}
+
+            <div className="mt-4 border-t border-line-soft pt-3.5">
+              <label className="text-[10px] uppercase tracking-[.14em] text-ink-400">
+                动作要领播报频率
+              </label>
+              <div className="mt-2 flex gap-1.5">
+                {[
+                  { s: 4, l: '密' },
+                  { s: 6, l: '标准' },
+                  { s: 10, l: '疏' },
+                  { s: 0, l: '关' },
+                ].map((o) => {
+                  const on = cueInterval === o.s;
+                  return (
+                    <button
+                      key={o.s}
+                      type="button"
+                      onClick={() => setCueInterval(o.s)}
+                      className={`flex-1 rounded-lg border py-1.5 text-[11.5px] transition-colors ${
+                        on
+                          ? 'border-deep bg-deep text-lime'
+                          : 'border-line bg-paper-soft text-ink-500 hover:border-ink-300'
+                      }`}
+                    >
+                      {o.l}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[10.5px] leading-relaxed text-ink-400">
+                {cueInterval === 0
+                  ? '只播报纠错，不念动作要领。'
+                  : `每 ${cueInterval} 秒念一条要领，纠错优先，念完纠错会顺延。`}
+              </p>
+            </div>
 
             {camera.devices.length > 0 && (
               <div className="mt-4">

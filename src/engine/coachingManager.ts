@@ -1,3 +1,5 @@
+import { COACHING_INTERVAL_MS, COACHING_RESUME_AFTER_ERROR_MS } from '../constants/config';
+
 /**
  * CoachingManager —— 周期性动作要领播报。
  *
@@ -15,11 +17,38 @@ export class CoachingManager {
   private cueIndex = 0;
   private nextCueAtMs = 0;
   private introSpoken = false;
+  private intervalMs: number;
+  private pauseAfterErrorMs: number;
+  /** 上一轮播过的文案，用于避免短时间内重复同一句 */
+  private lastText: string | null = null;
 
   constructor(
-    private readonly intervalMs = 12000,
-    private readonly pauseAfterErrorMs = 6000,
-  ) {}
+    intervalMs: number = COACHING_INTERVAL_MS,
+    pauseAfterErrorMs: number = COACHING_RESUME_AFTER_ERROR_MS,
+  ) {
+    this.intervalMs = intervalMs;
+    this.pauseAfterErrorMs = pauseAfterErrorMs;
+  }
+
+  /**
+   * 运行时调整间隔（设置项用）。
+   * 传 0 表示关闭周期性要领；其余合法区间 3000–30000ms。
+   */
+  setInterval(ms: number): void {
+    if (!Number.isFinite(ms)) return;
+    if (ms === 0) {
+      this.intervalMs = 0;
+      return;
+    }
+    if (ms >= 3000 && ms <= 30000) {
+      this.intervalMs = ms;
+    }
+  }
+
+  /** 当前间隔，供 UI 显示 */
+  getInterval(): number {
+    return this.intervalMs;
+  }
 
   /** 开始训练时播报准备提示，并启动周期计时 */
   start(now: number): string {
@@ -36,6 +65,10 @@ export class CoachingManager {
    * @param lastErrorAtMs 最近一次纠错播报时刻
    */
   tick(now: number, cues: string[], lastErrorAtMs: number): CoachingTickResult | null {
+    // intervalMs 为 0 表示用户关掉了要领播报
+    if (this.intervalMs === 0) {
+      return null;
+    }
     if (!this.introSpoken || cues.length === 0 || now < this.nextCueAtMs) {
       return null;
     }
@@ -44,11 +77,18 @@ export class CoachingManager {
       this.nextCueAtMs = now + this.pauseAfterErrorMs;
       return null;
     }
-    const cueIndex = this.cueIndex % cues.length;
-    const text = cues[cueIndex];
-    this.cueIndex = (cueIndex + 1) % cues.length;
+    // 轮换到下一条；若与上一句相同（要领只有 1–2 条时很常见），
+    // 再跳过一条，避免连续两次念同一句话
+    let idx = this.cueIndex % cues.length;
+    let text = cues[idx];
+    if (cues.length > 1 && text === this.lastText) {
+      idx = (idx + 1) % cues.length;
+      text = cues[idx];
+    }
+    this.cueIndex = (idx + 1) % cues.length;
+    this.lastText = text;
     this.nextCueAtMs = now + this.intervalMs;
-    return { text: `动作要领：${text}`, kind: 'coaching', cueIndex };
+    return { text: `动作要领：${text}`, kind: 'coaching', cueIndex: idx };
   }
 
   /** 暂停时停止推进周期 */
@@ -66,5 +106,6 @@ export class CoachingManager {
     this.cueIndex = 0;
     this.nextCueAtMs = 0;
     this.introSpoken = false;
+    this.lastText = null;
   }
 }
