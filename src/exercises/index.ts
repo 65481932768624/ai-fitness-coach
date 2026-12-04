@@ -92,7 +92,41 @@ for (const entry of LIBRARY2) {
 }
 
 /** 按顺序导出的动作列表（供首页 / 选择页遍历渲染） */
-export const EXERCISE_LIST: ExerciseConfig[] = Object.values(EXERCISE_REGISTRY);
+/**
+ * 精调优先区 —— 置顶到动作库最前面的动作。
+ *
+ * 顺序即展示顺序，用户正在逐个打磨这 5 个动作的语音播报，
+ * 放在最前面便于反复进入调参，不用每次翻找。
+ *
+ * 注意：这里只影响**展示顺序**，不影响动作本身配置。
+ * 加新动作到最前面时，直接往数组末尾追加即可。
+ */
+export const PRIORITY_EXERCISE_IDS = [
+  'pulldown',         // 高位下拉（手写旗舰版）
+  'barbell-squat',    // 杠铃深蹲（库生成，难度3，名实相符）
+  'db-lateral-raise', // 哑铃侧平举（库生成）
+  'benchpress',       // 杠铃卧推（手写旗舰版）
+  'db-curl',          // 哑铃弯举（库生成）
+] as const;
+
+/**
+ * 按顺序导出的动作列表（供首页 / 选择页遍历渲染）。
+ *
+ * 置顶逻辑：先按 PRIORITY_EXERCISE_IDS 的顺序取出手写/指定动作，
+ * 再按原有注册顺序补上其余动作。用 Set 去重，避免置顶项重复出现。
+ */
+export const EXERCISE_LIST: ExerciseConfig[] = (() => {
+  const priority: ExerciseConfig[] = [];
+  for (const id of PRIORITY_EXERCISE_IDS) {
+    const cfg = EXERCISE_REGISTRY[id as ExerciseId];
+    if (cfg) {
+      priority.push(cfg);
+    }
+  }
+  const pinned = new Set(priority.map((e) => e.id));
+  const rest = Object.values(EXERCISE_REGISTRY).filter((e) => !pinned.has(e.id));
+  return [...priority, ...rest];
+})();
 
 /**
  * 按 id 获取动作配置。

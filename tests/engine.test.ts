@@ -19,7 +19,7 @@ import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
-import { EXERCISE_REGISTRY, EXERCISE_LIST, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
+import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
 import { squatConfig } from '../src/exercises/squat';
 import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
 import { LIBRARY2 } from '../src/exercises/library2.generated';
@@ -1471,6 +1471,67 @@ test('全部是两点规则时返回 null', () => {
     { triple: { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP }, targetRange: [0, 15] as [number, number], metric: 'vAngle' },
   ];
   assertEqual(pickDominantTriple(rules), null, '无三点规则时应返回 null');
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.16 动作库置顶顺序                                                */
+/* ------------------------------------------------------------------ */
+/*
+ * 5 个精调动作必须在列表最前面，且顺序与 PRIORITY_EXERCISE_IDS 一致。
+ * 这条锁定的是展示顺序，不影响动作配置本身。
+ */
+suite('T2.16 动作库置顶');
+
+test('5 个精调动作位于列表最前面且顺序正确', () => {
+  const head = EXERCISE_LIST.slice(0, PRIORITY_EXERCISE_IDS.length).map((e) => e.id);
+  assertEqual(
+    JSON.stringify(head),
+    JSON.stringify([...PRIORITY_EXERCISE_IDS]),
+    `置顶顺序不符：实际 ${head.join(',')}`,
+  );
+});
+
+test('置顶的 5 个动作 id 都真实存在', () => {
+  for (const id of PRIORITY_EXERCISE_IDS) {
+    assertEqual(id in EXERCISE_REGISTRY, true, `置顶 id 不存在：${id}`);
+  }
+});
+
+test('置顶不会造成重复条目', () => {
+  const ids = EXERCISE_LIST.map((e) => e.id);
+  const dup = ids.filter((v, i) => ids.indexOf(v) !== i);
+  assertEqual(dup.length, 0, `存在重复 id：${dup.join(',')}`);
+});
+
+test('置顶不丢失任何动作', () => {
+  assertEqual(
+    EXERCISE_LIST.length,
+    Object.keys(EXERCISE_REGISTRY).length,
+    '列表长度应与注册表一致',
+  );
+});
+
+test('置顶动作的名称与用户预期一致', () => {
+  const expectNames: Record<string, string> = {
+    pulldown: '高位下拉',
+    'barbell-squat': '杠铃深蹲',
+    'db-lateral-raise': '哑铃侧平举',
+    benchpress: '杠铃卧推',
+    'db-curl': '哑铃弯举',
+  };
+  for (const [id, name] of Object.entries(expectNames)) {
+    const ex = getExercise(id);
+    assertEqual(ex?.name, name, `${id} 名称应为 ${name}，实际 ${ex?.name}`);
+  }
+});
+
+test('杠铃深蹲指向真正的杠铃动作而非徒手深蹲', () => {
+  const bb = getExercise('barbell-squat');
+  const bodyweight = getExercise('squat');
+  assertEqual(bb?.name, '杠铃深蹲', '置顶项名称应为杠铃深蹲');
+  assertEqual(bodyweight?.name, '深蹲', '徒手版应保持原名');
+  // 两者必须是不同动作，不能混为一谈
+  assertEqual(bb?.id !== bodyweight?.id, true, '杠铃与徒手深蹲应是两个动作');
 });
 
 /* ------------------------------------------------------------------ */
