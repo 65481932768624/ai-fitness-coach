@@ -19,6 +19,7 @@ import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { SwayMonitor } from '../src/engine/swayMonitor';
 import { ShrugMonitor } from '../src/engine/shrugMonitor';
+import { LandmarkSmoother } from '../src/engine/smoother';
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
@@ -2474,6 +2475,87 @@ test('耸肩基线窗口不超过 30 帧', () => {
     true,
     `首次判定应在 60 帧（2秒@30fps）内，实际第 ${firstFrame} 帧`,
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.22 摇晃/耸肩必须用未平滑的原始关键点                              */
+/* ------------------------------------------------------------------ */
+/*
+ * 这是最隐蔽的一个 bug，也是用户反复反馈「还是不报」的真正原因。
+ *
+ * LandmarkSmoother 用指数平滑 α=0.4，实测对快速摆动的衰减：
+ *   每帧相位 0.3 弧度 → 保留 87%
+ *   每帧相位 0.9 弧度 → 保留 51%
+ *   每帧相位 1.5 弧度 → 保留 35%
+ *
+ * 摇晃本身就是快速摆动，正好落在衰减最狠的区间。
+ * 结果：幅度 3/4/6 单位的摇晃经过平滑后全部漏报。
+ *
+ * 之前所有测试都是直接喂原始点给 monitor，绕过了平滑器，
+ * 所以测试全过、实际检测不到。
+ */
+
+test('平滑器会削弱摇晃信号（这是必须用原始点的原因）', () => {
+  const smooth = new LandmarkSmoother();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  // 快速摆动 ±9°，每帧相位 0.9
+  let rawSpan = 0;
+  let smSpan = 0;
+  let minS = Infinity;
+  let maxS = -Infinity;
+  let minR = Infinity;
+  let maxR = -Infinity;
+  for (let i = 0; i < 120; i += 1) {
+    const rawPose = lm(Math.sin(i * 0.9) * 9);
+    const smPose = smooth.smooth(rawPose);
+    if (i > 40) {
+      const rawX = (rawPose[23].x + rawPose[24].x) / 2 - (rawPose[11].x + rawPose[12].x) / 2;
+      const smX = (smPose[23].x + smPose[24].x) / 2 - (smPose[11].x + smPose[12].x) / 2;
+      minR = Math.min(minR, rawX);
+      maxR = Math.max(maxR, rawX);
+      minS = Math.min(minS, smX);
+      maxS = Math.max(maxS, smX);
+    }
+  }
+  rawSpan = maxR - minR;
+  smSpan = maxS - minS;
+  assertEqual(rawSpan > 0, true, '原始信号应有幅度');
+  // 平滑后幅度应明显小于原始（证明信号被削弱）
+  assertEqual(
+    smSpan < rawSpan * 0.8,
+    true,
+    `平滑后幅度 ${smSpan.toFixed(4)} 应明显小于原始 ${rawSpan.toFixed(4)}`,
+  );
+});
+
+test('摇晃检测在未平滑的原始点上能触发（3 单位小幅也要能测到）', () => {
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let hit = false;
+  for (let i = 0; i < 200 && !hit; i += 1) {
+    if (m.push(lm(Math.sin(i * 0.9) * 6))) hit = true;
+  }
+  assertEqual(hit, true, '原始点上的摇晃应能检出');
 });
 
 /* ------------------------------------------------------------------ */

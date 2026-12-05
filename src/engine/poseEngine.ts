@@ -61,6 +61,12 @@ export class PoseEngine {
    * 而不是绝对值 —— 绝对值受体型、拍摄距离影响，不可移植。
    */
   private readonly shrug = new ShrugMonitor();
+  /**
+   * 摇晃/耸肩的待播报违规。
+   * 这两个检测器在 processFrame 里跑（用原始点），
+   * 但 violations 数组在 processRepFrame 里组装，所以先暂存。
+   */
+  private pendingPostureViolations: RuleViolation[] = [];
   /** 形态监控用的主导关节三点，初始化时从规则推断 */
   private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
@@ -394,10 +400,63 @@ export class PoseEngine {
 
     const smoothed = this.smoother.smooth(result.landmarks);
 
+    /*
+     * 摇晃/耸肩检测必须用**未平滑**的原始关键点。
+     *
+     * 指数平滑（α=0.4）对快速摆动衰减极重，实测：
+     *   每帧相位 0.3 弧度 → 保留 87%
+     *   每帧相位 0.9 弧度 → 保留 51%
+     *   每帧相位 1.5 弧度 → 保留 35%
+     *
+     * 而摇晃本身就是快速摆动，正好落在衰减最狠的区间。
+     * 之前所有验证都是直接喂原始点给 monitor、绕过了平滑器，
+     * 所以测试全过但实际检测不到 —— 这是根因。
+     *
+     * 平滑的目的是让骨架画得稳、角度算得准，
+     * 但这两个检测器看的是「抖动」和「变化」，平滑正好抹掉了它们要的信号。
+     */
+    this.pushPostureMonitors(result.landmarks, now);
+
     if (this.config.mode === 'reps') {
       this.processRepFrame(smoothed, now);
     } else {
       this.processHoldFrame(smoothed, now);
+    }
+  }
+
+  /**
+   * 摇晃与耸肩检测。必须传入**未平滑**的原始关键点。
+   *
+   * 这两个检测器看的是「抖动」和「相对基线的变化」，
+   * 而 LandmarkSmoother 的指数平滑正好会抹掉这些信号
+   * （实测快速摆动被削弱到 35-51%）。
+   * 所以它们在 processFrame 里用 result.landmarks 调用，
+   * 而不是 processRepFrame 里的 smoothed。
+   */
+  private pushPostureMonitors(raw: Landmark[], now: number): void {
+    const swayVerdict = this.sway.push(raw);
+    if (swayVerdict) {
+      this.pendingPostureViolations.push({
+        ruleId: 'sway',
+        label: '身体摇晃',
+        severity: 'warn',
+        message: swayVerdict.message,
+        actualAngle: Math.round(swayVerdict.offset),
+        targetRange: [0, 12],
+        timestampMs: now,
+      });
+    }
+    const shrugVerdict = this.shrug.push(raw);
+    if (shrugVerdict) {
+      this.pendingPostureViolations.push({
+        ruleId: 'shrug',
+        label: '耸肩',
+        severity: 'warn',
+        message: shrugVerdict.message,
+        actualAngle: Math.round(Math.min(shrugVerdict.deltaL, shrugVerdict.deltaR)),
+        targetRange: [0, 0],
+        timestampMs: now,
+      });
     }
   }
 
@@ -424,45 +483,15 @@ export class PoseEngine {
     const violations = this.ruleEngine.evaluate(landmarks, state.phase, now);
 
     /*
-     * ============ 摇晃与耸肩 ============
-     *
-     * 这两个检测器不产出 JointRule 违规，所以要手动转成 RuleViolation。
-     *
-     * 为什么必须转：
-     * 之前只调了 feedback.speak() 播报，没有放进 violations 数组，
-     * 导致两个后果：
-     *   1. 界面上的 lastFeedback 只取 submit(violations) 的结果，
-     *      所以文字提示区永远看不到 —— 这就是「测试还是不报错」的原因
-     *   2. 语音依赖 speechSynthesis，浏览器静音或未授权时不发声
-     *
-     * 转成 violation 后，它会走正常的展示、语音、计分链路。
+     * 合并本帧由 pushPostureMonitors 产生的摇晃/耸肩违规。
+     * 它们必须进 violations 数组，否则：
+     *   - 界面文字区（读 lastFeedback）看不到
+     *   - 语音依赖 speechSynthesis，静音时不响
      */
-    const extraViolations: RuleViolation[] = [];
-    const swayVerdict = this.sway.push(landmarks);
-    if (swayVerdict) {
-      extraViolations.push({
-        ruleId: 'sway',
-        label: '身体摇晃',
-        severity: 'warn',
-        message: swayVerdict.message,
-        actualAngle: Math.round(swayVerdict.offset),
-        targetRange: [0, 12],
-        timestampMs: now,
-      });
+    if (this.pendingPostureViolations.length > 0) {
+      violations.push(...this.pendingPostureViolations);
+      this.pendingPostureViolations = [];
     }
-    const shrugVerdict = this.shrug.push(landmarks);
-    if (shrugVerdict) {
-      extraViolations.push({
-        ruleId: 'shrug',
-        label: '耸肩',
-        severity: 'warn',
-        message: shrugVerdict.message,
-        actualAngle: Math.round(Math.min(shrugVerdict.deltaL, shrugVerdict.deltaR)),
-        targetRange: [0, 0],
-        timestampMs: now,
-      });
-    }
-    violations.push(...extraViolations);
 
     // 累计本次 rep 的违规（去重：每规则每 rep 只记一次）
     for (const v of violations) {
