@@ -18,6 +18,16 @@ import { HomePage } from './pages/HomePage';
 import { LiveTrainingPage } from './pages/LiveTrainingPage';
 import { ResultPage } from './pages/ResultPage';
 import { ContraindicationPage } from './pages/ContraindicationPage';
+import { lazy, Suspense } from 'react';
+
+/*
+ * 问答页按需加载。
+ * 它带着 1331 个知识块（约 130 KB），进首屏会让 bundle 涨 126 KB。
+ * 用户不点问答就不该付这个代价。
+ */
+const CoachChatPage = lazy(() =>
+  import('./pages/CoachChatPage').then((m) => ({ default: m.CoachChatPage })),
+);
 import { PlanPage } from './pages/PlanPage';
 import { PlanBuilderPage } from './pages/PlanBuilderPage';
 
@@ -29,6 +39,14 @@ export function App(): JSX.Element {
       <Route path="/training/:exerciseId" element={<LiveTrainingPage />} />
       <Route path="/result" element={<ResultPage />} />
       <Route path="/contraindications" element={<ContraindicationPage />} />
+      <Route
+        path="/coach"
+        element={
+          <Suspense fallback={<div className="p-8 text-center text-[13px] text-ink-400">加载中…</div>}>
+            <CoachChatPage />
+          </Suspense>
+        }
+      />
       <Route path="/plans" element={<PlanPage />} />
       <Route path="/plan-builder" element={<PlanBuilderPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

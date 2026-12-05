@@ -1535,6 +1535,170 @@ test('杠铃深蹲指向真正的杠铃动作而非徒手深蹲', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* T2.17 方向门控（防「下落时喊举高一点」）                            */
+/* ------------------------------------------------------------------ */
+/*
+ * 这是用户明确指出的问题：
+ * 「哑铃侧平举这种你记得要判断是在上举还是下落，
+ *   不要别人在下落，告诉别人举的不够高之类的」
+ *
+ * 真人视频实测：侧平举上举 610ms、下落 388ms，
+ * 下落占整个动作 39% 的时间——不区分方向必然大量误报。
+ */
+suite('T2.17 方向门控');
+
+/** 构造一个侧平举姿势，abductDeg 为外展角 */
+function lateralPose(abductDeg: number): Landmark[] {
+  const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+    x: 0.5, y: 0.5, z: 0, visibility: 1,
+  }));
+  const sx = 0.45;
+  const sy = 0.40;
+  const set = (i: number, x: number, y: number): void => {
+    lm[i] = { x, y, z: 0, visibility: 1 };
+  };
+  set(LM.LEFT_HIP, sx, 0.60);
+  set(LM.LEFT_SHOULDER, sx, sy);
+  set(LM.LEFT_EAR, sx, 0.33);
+  set(LM.LEFT_KNEE, sx, 0.75);
+  set(LM.LEFT_ANKLE, sx, 0.92);
+  set(LM.RIGHT_HIP, 0.55, 0.60);
+  set(LM.RIGHT_SHOULDER, 0.55, sy);
+  set(LM.RIGHT_EAR, 0.55, 0.33);
+  set(LM.RIGHT_KNEE, 0.55, 0.75);
+  set(LM.RIGHT_ANKLE, 0.55, 0.92);
+
+  const rad = (abductDeg * Math.PI) / 180;
+  const len = 0.15;
+  const dx = -Math.sin(rad) * len;
+  const dy = Math.cos(rad) * len;
+  set(LM.LEFT_ELBOW, sx + dx, sy + dy);
+  set(LM.LEFT_WRIST, sx + dx * 2, sy + dy * 2);
+  set(LM.RIGHT_ELBOW, 0.55 - dx, sy + dy);
+  set(LM.RIGHT_WRIST, 0.55 - dx * 2, sy + dy * 2);
+  return lm;
+}
+
+test('上举时能检测到方向为 up', () => {
+  const ex = getExercise('db-lateral-raise');
+  assertEqual(ex !== null, true, '动作应存在');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  for (const a of [10, 20, 30, 40, 50]) {
+    eng.evaluate(lateralPose(a), 'moving', (t += 33));
+  }
+  assertEqual(eng.getDirection('arm-height'), 'up', '应判定为上举');
+});
+
+test('下落时能检测到方向为 down', () => {
+  const ex = getExercise('db-lateral-raise');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  // 先上举建立方向
+  for (const a of [10, 20, 30, 40, 50, 60, 70, 80]) {
+    eng.evaluate(lateralPose(a), 'moving', (t += 33));
+  }
+  // 再下落
+  for (const a of [80, 70, 60, 50, 40]) {
+    eng.evaluate(lateralPose(a), 'moving', (t += 33));
+  }
+  assertEqual(eng.getDirection('arm-height'), 'down', '应判定为下落');
+});
+
+test('下落全程不报「没抬到与肩平行」', () => {
+  const ex = getExercise('db-lateral-raise');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  // 上举到 92°（标准高度）
+  for (let a = 10; a <= 92; a += 6) {
+    eng.evaluate(lateralPose(a), a < 45 ? 'top' : a < 80 ? 'moving' : 'bottom', (t += 33));
+  }
+  // 下落：全程不应出现 arm-height 违规
+  const bad: number[] = [];
+  for (let a = 92; a >= 10; a -= 6) {
+    const phase = a < 45 ? 'top' : a < 80 ? 'moving' : 'bottom';
+    const v = eng.evaluate(lateralPose(a), phase, (t += 33));
+    if (v.some((x) => x.ruleId === 'arm-height')) {
+      bad.push(a);
+    }
+  }
+  assertEqual(bad.length, 0, `下落时误报「没抬到肩高」的角度：${bad.join(',')}`);
+});
+
+test('上举高度不够时必须报出来', () => {
+  const ex = getExercise('db-lateral-raise');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  // 只举到 60° 就停，不够肩高
+  let reported = false;
+  for (let a = 10; a <= 60; a += 6) {
+    const phase = a < 45 ? 'top' : 'moving';
+    const v = eng.evaluate(lateralPose(a), phase, (t += 33));
+    if (v.some((x) => x.ruleId === 'arm-height')) {
+      reported = true;
+    }
+  }
+  assertEqual(reported, true, '举不够高时应该报出来');
+});
+
+test('resetDirection 清空方向状态', () => {
+  const ex = getExercise('db-lateral-raise');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  for (const a of [10, 30, 50, 70]) {
+    eng.evaluate(lateralPose(a), 'moving', (t += 33));
+  }
+  assertEqual(eng.getDirection('arm-height') !== 'flat', true, '重置前应有方向');
+  eng.resetDirection();
+  assertEqual(eng.getDirection('arm-height'), 'flat', '重置后应回到 flat');
+});
+
+test('5 个精调动作都配置了拍摄方位', () => {
+  const ids = ['wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'benchpress', 'db-curl'];
+  for (const id of ids) {
+    const ex = getExercise(id);
+    assertEqual(ex?.camera !== undefined, true, `${id} 缺少拍摄方位配置`);
+    assertEqual((ex?.camera?.primarySees.length ?? 0) > 0, true, `${id} 未说明机位能测什么`);
+  }
+});
+
+test('依赖动作幅度的规则必须有门控（防静止姿态误报）', () => {
+  /*
+   * 不是所有规则都要门控：
+   * - 「肘部微屈」「耸肩」这类全程姿态规则，本来就该一直生效；
+   * - 但「抬多高」「蹲多深」这类只在动作某阶段才有意义的规则，
+   *   如果没有阶段或方向门控，静止站着时也会报错。
+   *
+   * 判据：规则的 targetRange 与 repCounter 的主关节区间重叠，
+   * 说明它描述的是动作幅度，必须有门控。
+   */
+  const ids = ['wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'benchpress', 'db-curl'];
+  const amplitudeRules: Record<string, string[]> = {
+    'wide-pulldown': ['arms-extended', 'elbow-contraction'],
+    'barbell-squat': ['knee-depth', 'hip-depth'],
+    'db-lateral-raise': ['arm-height', 'lowering-control'],
+    benchpress: ['bar-depth', 'lockout'],
+    'db-curl': ['curl-top', 'curl-bottom'],
+  };
+  for (const id of ids) {
+    const ex = getExercise(id)!;
+    const need = amplitudeRules[id] ?? [];
+    for (const ruleId of need) {
+      const r = ex.rules.find((x) => x.id === ruleId);
+      assertEqual(r !== undefined, true, `${id} 缺少规则 ${ruleId}`);
+      const gated = (r!.activePhases && r!.activePhases.length > 0) || r!.activeDirection;
+      assertEqual(gated !== undefined && gated !== false, true,
+        `${id} 的幅度规则 ${ruleId} 缺少门控`);
+    }
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /* 输出结果                                                            */
 /* ------------------------------------------------------------------ */
 const passed = results.filter((r) => r.pass).length;

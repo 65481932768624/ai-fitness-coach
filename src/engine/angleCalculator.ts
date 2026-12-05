@@ -111,3 +111,15 @@ export function calcVerticalAngle(a: Landmark, b: Landmark): number {
 export function calcHorizontalDistance(a: Landmark, b: Landmark): number {
   return Math.abs(a.x - b.x);
 }
+
+/**
+ * 垂直距离（归一化 y 差值的绝对值）。
+ *
+ * 用于耸肩判定：耳朵与肩膀的垂直间距。
+ * 耸肩时肩膀向上抬，间距变小；放松时间距大。
+ *
+ * 注意：y 已经是归一化坐标（0-1），不需要乘宽高比。
+ */
+export function calcVerticalDistance(a: Landmark, b: Landmark): number {
+  return Math.abs(a.y - b.y);
+}

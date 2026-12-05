@@ -174,6 +174,7 @@ export class PoseEngine {
     this.coaching.reset();
     this.tempo?.reset();
     this.shape?.reset();
+    this.ruleEngine?.resetDirection();
   }
 
   /**

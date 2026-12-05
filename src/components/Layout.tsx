@@ -67,6 +67,9 @@ export function Layout({ children, overlayHeader = false }: LayoutProps): JSX.El
             <NavLink to="/contraindications" className={navClass}>
               禁忌查询
             </NavLink>
+            <NavLink to="/coach" className={navClass}>
+              教练问答
+            </NavLink>
           </nav>
 
           <div className="flex items-center gap-3">

@@ -4,13 +4,13 @@
  * 职责：遍历 ExerciseConfig.rules，对每条规则：
  * 1. ConfidenceGate 校验三点可见度；
  * 2. AngleCalculator 计算实测角度；
- * 3. 判断是否落在 targetRange 之外（并按 activePhases 过滤）；
+ * 3. 判断是否落在 targetRange 之外（并按 activePhases + activeDirection 过滤）；
  * 4. 产出 RuleViolation[]。
  *
  * 引擎不硬编码任何动作参数，全部来自配置。
  */
 
-import { calcHorizontalDistance, calcJointAngle, calcVerticalAngle } from './angleCalculator';
+import { calcHorizontalDistance, calcJointAngle, calcVerticalAngle, calcVerticalDistance } from './angleCalculator';
 import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
 import { ConfidenceGate } from './confidenceGate';
 import type { CounterSide, ExerciseConfig, ExercisePhase, JointPoints, JointRule } from '../types/exercise';
@@ -23,6 +23,27 @@ export class RuleEngine {
   private sideMode: CounterSide;
   private selector = new SideSelector();
   private side: ResolvedSide = 'left';
+
+  /**
+   * 每条规则上一帧的实测值，用于判断动作方向。
+   * key = rule.id
+   */
+  private lastValue = new Map<string, number>();
+  /**
+   * 每条规则当前的运动方向。
+   *
+   * 为什么不直接用「这一帧 - 上一帧」：
+   * 关键点抖动会让符号反复横跳，导致方向判定乱跳、
+   * 该报的时候不报、不该报的时候报。用累计位移加迟滞才稳。
+   */
+  private direction = new Map<string, 'up' | 'down' | 'flat'>();
+  /** 方向判定的累计位移缓冲 */
+  private accum = new Map<string, number>();
+  /**
+   * 方向切换阈值：累计位移超过该值才认方向改变。
+   * 1.5° 约等于关键点抖动幅度的 3 倍，实测能滤掉噪声。
+   */
+  private static readonly DIRECTION_HYSTERESIS = 1.5;
 
   /**
    * @param config 动作配置
@@ -57,10 +78,24 @@ export class RuleEngine {
     this.updateSide(landmarks);
 
     for (const rule of this.config.rules) {
+      /*
+       * 顺序很重要：必须先测量并更新方向，再判断规则是否生效。
+       *
+       * 如果先判 isRuleActive 再测量，带 activeDirection 的规则会死锁：
+       * 方向初始为 flat → 规则不生效 → 不测量 → 方向永远是 flat。
+       * 所以这里把「测量 + 更新方向」提到生效判断之前。
+       */
+      const triple = tripleForSide(rule.triple, this.side);
+      if (!this.gate.isTripleValid(landmarks, triple)) {
+        continue;
+      }
+      const angle = this.measure(landmarks, rule, triple);
+      this.updateDirection(rule.id, angle);
+
       if (!this.isRuleActive(rule, phase)) {
         continue;
       }
-      const violation = this.evaluateRule(rule, landmarks, timestampMs);
+      const violation = this.evaluateRule(rule, timestampMs, triple, angle);
       if (violation) {
         violations.push(violation);
       }
@@ -78,7 +113,13 @@ export class RuleEngine {
     }
     this.updateSide(landmarks);
     for (const rule of this.config.rules) {
-      const violation = this.evaluateRule(rule, landmarks, timestampMs);
+      const triple = tripleForSide(rule.triple, this.side);
+      if (!this.gate.isTripleValid(landmarks, triple)) {
+        continue;
+      }
+      const angle = this.measure(landmarks, rule, triple);
+      this.updateDirection(rule.id, angle);
+      const violation = this.evaluateRule(rule, timestampMs, triple, angle);
       if (violation) {
         violations.push(violation);
       }
@@ -86,25 +127,44 @@ export class RuleEngine {
     return violations;
   }
 
-  /** 判断规则在当前阶段是否生效 */
+  /**
+   * 判断规则在当前阶段 + 当前方向是否生效。
+   *
+   * 方向门控解决的问题：
+   * 侧平举抬到肩高后下落，途中角度必然经过低位。
+   * 若不看方向，用户规范下落时会被喊「没抬到与肩平行」。
+   * 真人视频实测下落占整个动作 39% 的时间，误报窗口极大。
+   */
   private isRuleActive(rule: JointRule, phase: ExercisePhase): boolean {
-    if (!rule.activePhases || rule.activePhases.length === 0) {
-      return true;
+    if (rule.activePhases && rule.activePhases.length > 0) {
+      if (!rule.activePhases.includes(phase)) {
+        return false;
+      }
     }
-    return rule.activePhases.includes(phase);
+    // 方向门控：只在上举或只在下落时判定
+    const want = rule.activeDirection;
+    if (want && want !== 'both') {
+      const cur = this.direction.get(rule.id) ?? 'flat';
+      // 方向未建立时（刚开始动）不判定，避免第一帧误报
+      if (cur === 'flat' || cur !== want) {
+        return false;
+      }
+    }
+    return true;
   }
 
-  /** 评估单条规则，返回违规或 null */
+  /**
+   * 评估单条规则，返回违规或 null。
+   *
+   * triple 与 angle 由调用方传入——因为方向判定需要在
+   * 生效判断之前就测量，避免 activeDirection 死锁。
+   */
   private evaluateRule(
     rule: JointRule,
-    landmarks: Landmark[],
     timestampMs: number,
+    triple: JointPoints,
+    angle: number,
   ): RuleViolation | null {
-    const triple = tripleForSide(rule.triple, this.side);
-    if (!this.gate.isTripleValid(landmarks, triple)) {
-      return null;
-    }
-    const angle = this.measure(landmarks, rule, triple);
     const [low, high] = rule.targetRange;
     // 两点度量没有 c，用 b 占位，画布高亮只用到前两项
     const idx: [number, number, number] = [
@@ -162,7 +222,56 @@ export class RuleEngine {
       // 百分比，便于阈值阅读（0.08 → 8）
       return Math.round(calcHorizontalDistance(pa, pb) * 1000) / 10;
     }
+    if (metric === 'vDist') {
+      // 垂直距离百分比，用于耸肩（耳-肩间距）
+      return Math.round(calcVerticalDistance(pa, pb) * 1000) / 10;
+    }
     return calcJointAngle(landmarks, t);
+  }
+
+  /**
+   * 更新某条规则的运动方向（带迟滞的累计位移法）。
+   *
+   * 原理：
+   * - 记录上一帧值，算出本帧增量；
+   * - 增量累加到缓冲里，缓冲超过 ±阈值才确认方向；
+   * - 方向确认后清空缓冲，重新累计。
+   *
+   * 这样单帧抖动（±0.5°）不会翻转方向，
+   * 只有持续朝一个方向走 1.5° 以上才认。
+   */
+  private updateDirection(ruleId: string, value: number): void {
+    const prev = this.lastValue.get(ruleId);
+    this.lastValue.set(ruleId, value);
+
+    if (prev === undefined || !Number.isFinite(prev) || !Number.isFinite(value)) {
+      return;
+    }
+
+    const delta = value - prev;
+    const acc = (this.accum.get(ruleId) ?? 0) + delta;
+
+    if (acc >= RuleEngine.DIRECTION_HYSTERESIS) {
+      this.direction.set(ruleId, 'up');
+      this.accum.set(ruleId, 0);
+    } else if (acc <= -RuleEngine.DIRECTION_HYSTERESIS) {
+      this.direction.set(ruleId, 'down');
+      this.accum.set(ruleId, 0);
+    } else {
+      this.accum.set(ruleId, acc);
+    }
+  }
+
+  /** 当前某条规则的运动方向（调试与测试用） */
+  getDirection(ruleId: string): 'up' | 'down' | 'flat' {
+    return this.direction.get(ruleId) ?? 'flat';
+  }
+
+  /** 重置方向状态（换动作/重开训练时调用） */
+  resetDirection(): void {
+    this.lastValue.clear();
+    this.direction.clear();
+    this.accum.clear();
   }
 
   /** 每帧更新检测边（auto 模式带迟滞） */

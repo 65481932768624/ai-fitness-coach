@@ -21,6 +21,7 @@ import { squatConfig } from './squat';
 import { LIBRARY } from './library.generated';
 import { LIBRARY2 } from './library2.generated';
 import { withInferredPhases } from '../utils/phaseInference';
+import { applyRefinement } from './refined-5';
 export type { LibraryEntry } from './library-types';
 
 /** 动作注册表：id → 配置（手写旗舰动作优先） */
@@ -29,7 +30,11 @@ export const EXERCISE_REGISTRY: Record<ExerciseId, ExerciseConfig> = {
   pushup: pushupConfig,
   plank: plankConfig,
   pulldown: pulldownConfig,
-  benchpress: benchPressConfig,
+  /*
+   * 卧推是手写旗舰动作，不走 buildExercise，
+   * 但同样要套精调覆盖层（真人视频实测的规则与文案）。
+   */
+  benchpress: applyRefinement(benchPressConfig),
 };
 
 /** 生成动作 id：标题转拼音式 ASCII，冲突时带编号 */
@@ -39,7 +44,7 @@ function toId(entry: LibraryEntry): string {
 
 /** 库条目转完整配置 */
 export function buildExercise(entry: LibraryEntry): ExerciseConfig {
-  return {
+  const base: ExerciseConfig = {
     id: toId(entry),
     name: entry.name,
     nameEn: entry.nameEn,
@@ -75,6 +80,12 @@ export function buildExercise(entry: LibraryEntry): ExerciseConfig {
     hold: entry.hold,
     scoring: entry.scoring ?? { baseScore: 100, errorPenalty: 12, warnPenalty: 6, minScore: 0 },
   };
+  /*
+   * 应用精调覆盖层。
+   * 5 个旗舰动作的规则/文案已按真人视频实测重标，
+   * 覆盖生成库里的估算值。未覆盖的动作原样返回。
+   */
+  return applyRefinement(base);
 }
 
 // 注册第一批库动作（跳过与手写动作重复的 id）

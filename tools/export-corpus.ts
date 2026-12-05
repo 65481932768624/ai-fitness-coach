@@ -24,6 +24,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXERCISE_LIST } from '../src/exercises/index';
+import contraindications from '../src/data/contraindications.json';
 import type { ExerciseConfig } from '../src/types/exercise';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -223,6 +224,140 @@ function buildFewshot(samples: SftSample[]): string {
   return lines.join('\n');
 }
 
+/* ------------------------------------------------------------------ */
+/* 禁忌症语料                                                          */
+/* ------------------------------------------------------------------ */
+/*
+ * 为什么必须进语料：
+ *
+ * 之前的语料只教「怎么做对」，完全没教「什么情况不能做」。
+ * 用户问「我腰突能做硬拉吗」是高频且高风险的问题，
+ * 语料里没有就会让模型瞎编——这是最危险的一类错误。
+ *
+ * 数据源：特殊人群与体态问题健身动作指南（63 个问题、114 条禁忌）
+ * 分两级：绝对禁忌（不能做）、限制条件（可做但要改）
+ */
+
+/** 禁忌症数据的最小结构 */
+interface ContraIssue {
+  issue: string;
+  category: string;
+  banActions: {
+    issue: string;
+    actionId: string;
+    actionName: string;
+    grade: string;
+    reasons: string[];
+  }[];
+  recActions: { actionId: string; actionName: string }[];
+  missingActions: string[];
+}
+
+const CONTRA = (contraindications as unknown as { issues: ContraIssue[] }).issues;
+
+/** 生成禁忌症的微调样本 */
+function buildContraSamples(): SftSample[] {
+  const out: SftSample[] = [];
+
+  for (const issue of CONTRA) {
+    const banned = issue.banActions.filter((b) => b.grade === '绝对禁忌');
+    const limited = issue.banActions.filter((b) => b.grade === '限制条件');
+
+    // 1. 直接问「我 X 能做 Y 吗」
+    for (const b of issue.banActions) {
+      const verdict =
+        b.grade === '绝对禁忌'
+          ? `不建议做。${b.reasons.join('；')}`
+          : `可以做，但要调整。${b.reasons.join('；')}`;
+      out.push({
+        instruction: '用户询问自己能否做某个动作，请根据禁忌知识判断并说明原因。',
+        input: `身体状况：${issue.issue}\n想做的动作：${b.actionName}`,
+        output: verdict,
+        task: 'contraindication-check',
+        source: `contra:${issue.issue}`,
+      });
+    }
+
+    // 2. 问「我 X 应该避开哪些动作」
+    if (banned.length > 0) {
+      out.push({
+        instruction: '用户询问自己的身体状况应该避开哪些动作。',
+        input: `身体状况：${issue.issue}`,
+        output:
+          `建议避开：${banned.map((b) => b.actionName).join('、')}。` +
+          `原因：${banned[0].reasons.join('；')}。`,
+        task: 'contraindication-avoid',
+        source: `contra:${issue.issue}`,
+      });
+    }
+
+    // 3. 问「我 X 能练什么」
+    if (issue.recActions.length > 0) {
+      out.push({
+        instruction: '用户询问在自己身体状况下推荐练什么动作。',
+        input: `身体状况：${issue.issue}`,
+        output: `推荐：${issue.recActions.map((r) => r.actionName).join('、')}。这些动作对${issue.issue}相对安全。`,
+        task: 'contraindication-recommend',
+        source: `contra:${issue.issue}`,
+      });
+    }
+
+    // 4. 限制条件单独说明
+    if (limited.length > 0) {
+      out.push({
+        instruction: '用户询问某动作有风险时如何调整。',
+        input: `身体状况：${issue.issue}\n动作：${limited[0].actionName}`,
+        output: `可以做但要改：${limited[0].reasons.join('；')}。注意控制幅度和重量，出现不适立即停止。`,
+        task: 'contraindication-adjust',
+        source: `contra:${issue.issue}`,
+      });
+    }
+  }
+
+  return out;
+}
+
+/** 生成禁忌症的检索块 */
+function buildContraChunks(): RagChunk[] {
+  const chunks: RagChunk[] = [];
+  const meta = {
+    exerciseId: 'contraindication',
+    exerciseName: '禁忌症',
+    bodyPart: 'all',
+    difficulty: 0,
+  };
+
+  for (const issue of CONTRA) {
+    const banned = issue.banActions.filter((b) => b.grade === '绝对禁忌');
+    const limited = issue.banActions.filter((b) => b.grade === '限制条件');
+
+    const parts: string[] = [`【${issue.issue}（${issue.category}）禁忌】`];
+    if (banned.length > 0) {
+      parts.push(
+        '绝对禁忌：' +
+          banned.map((b) => `${b.actionName}（${b.reasons.join('，')}）`).join('；'),
+      );
+    }
+    if (limited.length > 0) {
+      parts.push(
+        '限制条件：' +
+          limited.map((b) => `${b.actionName}（${b.reasons.join('，')}）`).join('；'),
+      );
+    }
+    if (issue.recActions.length > 0) {
+      parts.push('推荐动作：' + issue.recActions.map((r) => r.actionName).join('、'));
+    }
+
+    chunks.push({
+      id: `contra::${issue.issue}`,
+      text: parts.join(' '),
+      metadata: { ...meta, kind: 'contraindication' },
+    });
+  }
+
+  return chunks;
+}
+
 function main(): void {
   const argOut = process.argv.indexOf('--out');
   const outDir =
@@ -238,6 +373,9 @@ function main(): void {
     samples.push(...buildSamples(ex));
     chunks.push(...buildChunks(ex));
   }
+  // 禁忌症语料：教模型「什么情况不能做」
+  samples.push(...buildContraSamples());
+  chunks.push(...buildContraChunks());
 
   // sft.jsonl
   const sftPath = resolve(outDir, 'sft.jsonl');
