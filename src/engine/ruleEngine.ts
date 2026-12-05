@@ -39,6 +39,10 @@ export class RuleEngine {
   private direction = new Map<string, 'up' | 'down' | 'flat'>();
   /** 方向判定的累计位移缓冲 */
   private accum = new Map<string, number>();
+  /** 每条规则「数值上一次发生明显变化」的时刻，用于停留检测 */
+  private lastMoveAt = new Map<string, number>();
+  /** 当前帧时间戳，updateDirection 内部要用 */
+  private frameNow = 0;
   /**
    * 方向切换阈值：累计位移超过该值才认方向改变。
    * 1.5° 约等于关键点抖动幅度的 3 倍，实测能滤掉噪声。
@@ -72,6 +76,7 @@ export class RuleEngine {
    */
   evaluate(landmarks: Landmark[], phase: ExercisePhase, timestampMs: number): RuleViolation[] {
     const violations: RuleViolation[] = [];
+    this.frameNow = timestampMs;
     if (landmarks.length < 33) {
       return violations;
     }
@@ -173,6 +178,17 @@ export class RuleEngine {
       'c' in triple ? triple.c : triple.b,
     ];
 
+    /*
+     * 停留检测：requireStallMs 设定后，只有数值停住够久才报。
+     * 避免用户正在弯举（165°→90° 还在动）时被催「没弯到位」。
+     */
+    if (rule.requireStallMs !== undefined && rule.requireStallMs > 0) {
+      const moved = this.lastMoveAt.get(rule.id);
+      if (moved === undefined || timestampMs - moved < rule.requireStallMs) {
+        return null;
+      }
+    }
+
     if (angle < low) {
       return {
         ruleId: rule.id,
@@ -249,6 +265,10 @@ export class RuleEngine {
     }
 
     const delta = value - prev;
+    // 数值有明显变化就刷新「最后移动时刻」，供 requireStallMs 使用
+    if (Math.abs(delta) >= 1.0) {
+      this.lastMoveAt.set(ruleId, this.frameNow);
+    }
     const acc = (this.accum.get(ruleId) ?? 0) + delta;
 
     if (acc >= RuleEngine.DIRECTION_HYSTERESIS) {
@@ -272,6 +292,7 @@ export class RuleEngine {
     this.lastValue.clear();
     this.direction.clear();
     this.accum.clear();
+    this.lastMoveAt.clear();
   }
 
   /** 每帧更新检测边（auto 模式带迟滞） */

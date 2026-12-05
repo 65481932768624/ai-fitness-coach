@@ -490,26 +490,65 @@ const CURL_RULES: JointRule[] = [
     id: 'curl-top',
     label: '弯举幅度',
     triple: TRIPLES.LEFT_ELBOW,
-    targetRange: [35, 75],
-    messageLow: '没弯到位，再收一点，把小臂收到大臂上',
-    messageHigh: '弯过头了，别耸肩借力，到 45° 就够',
+    /*
+     * 区间取 [40, 100]：
+     * - 上限 100° 而不是 75°：用户弯到 90° 时还在途中，
+     *   不该立刻催「没弯到位」，等超过 100° 还没继续收才提示。
+     * - 下限 28°：实测（牧师凳弯举）弯到最紧 15.9-36.3°，
+     *   均值 30.6°。取 28° 作下限，只有真的弯死（<28°）才提示。
+     *   站姿因大臂无法完全锁死，通常到 40-50°，不会触发这条。
+     */
+    targetRange: [28, 100],
+    messageLow: '弯得太紧了，小臂贴死大臂会变成借力，收到 45° 左右就够',
+    messageHigh: '没弯到位，再收一点，把小臂收到大臂上',
     severity: 'error',
     weight: 35,
-    activePhases: ['bottom'],
-    activeDirection: 'up',
+    /*
+     * 为什么是 moving+bottom 而不是只有 bottom：
+     * 阶段 bottom 的区间是 [40,70]，规则区间若也被它包住就永远不越界，
+     * 变成死规则（之前的 [35,75] 就是这样，一次都没触发过）。
+     * 扩到 moving 后，用户弯到 90° 就停下也能提示「再收一点」。
+     *
+     * activeDirection: 'down' 表示「肘角在变小」= 正在弯起。
+     * 注意这里的 up/down 指的是**数值增减**，不是动作语义。
+     * 弯举时肘角从 165° 降到 45°，是数值减小，所以是 down。
+     */
+    activePhases: ['moving', 'bottom'],
+    activeDirection: 'down',
+    /*
+     * 停留 400ms 才报。
+     * 弯举从 165° 到 45° 要 500-700ms，途中一直在动，
+     * 这时报「没弯到位」是打断。停住不动才是真的没到位。
+     */
+    requireStallMs: 400,
     tempo: { minMs: 500, message: '举太快了，用二头肌慢慢收，别甩' },
   },
   {
     id: 'curl-bottom',
     label: '下放幅度',
     triple: TRIPLES.LEFT_ELBOW,
-    targetRange: [145, 175],
+    /*
+     * 区间取 [120, 178]：
+     * - 下限 120° 而不是 150°：下放途中（150°）还在动，
+     *   不该催「下放不够」，等只放到 120° 就停才提示。
+     * - 上限 178°：完全伸直（180°）才提示留微屈。
+     */
+    targetRange: [120, 178],
     messageLow: '下放不够，接近伸直才能充分拉长',
     messageHigh: '完全伸直了，留一点微屈保护肘关节',
     severity: 'warn',
     weight: 25,
-    activePhases: ['top'],
-    activeDirection: 'down',
+    /*
+     * 同理：top 阶段区间是 [150,175]，规则区间 [145,175] 被它包住，
+     * messageLow 需要 <145 而 top 阶段至少 150，也是死规则。
+     * 扩到 moving 后，下放到 120° 就停也能提示「再放直一点」。
+     *
+     * activeDirection: 'up' 表示「肘角在变大」= 正在下放。
+     */
+    activePhases: ['moving', 'top'],
+    activeDirection: 'up',
+    // 同理：下放途中不催，停住才提示
+    requireStallMs: 400,
     tempo: { minMs: 700, message: '下放太快了，离心控制住，两秒放下来' },
   },
   {

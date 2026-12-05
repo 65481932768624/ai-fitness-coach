@@ -220,6 +220,16 @@ export interface JointRule {
    */
   activeDirection?: 'up' | 'down' | 'both';
   /**
+   * 要求数值停滞多久才报（毫秒）。
+   *
+   * 用途：避免「动作进行中就在催」。
+   * 例：弯举时用户从 165° 弯到 90° 还在动，
+   * 此时报「没弯到位」是打断；停住 500ms 不动才该提醒。
+   *
+   * 不填 = 每帧都可报（保持原有行为）。
+   */
+  requireStallMs?: number;
+  /**
    * 节奏约束：该方向的动作耗时超出区间时提示。
    * 只对指定了 activeDirection 的规则有效。
    */

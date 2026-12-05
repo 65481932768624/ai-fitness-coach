@@ -13,7 +13,7 @@
  * 不依赖任何测试框架，自带极简 assert 收集器。
  */
 
-import { calcAngle, calcJointAngle, calcVerticalAngle, calcHorizontalDistance } from '../src/engine/angleCalculator';
+import { calcAngle, calcJointAngle, calcVerticalAngle, calcHorizontalDistance, setVideoAspectRatio } from '../src/engine/angleCalculator';
 import { ConfidenceGate } from '../src/engine/confidenceGate';
 import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
@@ -1695,6 +1695,210 @@ test('依赖动作幅度的规则必须有门控（防静止姿态误报）', ()
       assertEqual(gated !== undefined && gated !== false, true,
         `${id} 的幅度规则 ${ruleId} 缺少门控`);
     }
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.18 哑铃弯举的幅度判定                                            */
+/* ------------------------------------------------------------------ */
+/*
+ * 之前这两条规则是死规则，一次都没触发过：
+ *   1. 方向写反：up 指数值增大，而弯举时肘角减小 → 规则被永久跳过
+ *   2. 区间大于阶段：curl-top [35,75] 挂在 bottom [40,70]，
+ *      区间完全包含阶段，永远不越界
+ * 再加一条体验问题：弯举途中就催「没弯到位」，打断用户。
+ * 现在用 requireStallMs 做停留检测。
+ */
+
+/** 构造弯举姿势。必须先把宽高比设为 1，否则 x 被缩放导致角度失真 */
+function curlPose(elbowDeg: number): Landmark[] {
+  const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+    x: 0.5, y: 0.5, z: 0, visibility: 1,
+  }));
+  const sx = 0.45;
+  const sy = 0.40;
+  const len = 0.15;
+  const set = (i: number, x: number, y: number): void => {
+    lm[i] = { x, y, z: 0, visibility: 1 };
+  };
+  set(LM.LEFT_SHOULDER, sx, sy);
+  set(LM.LEFT_EAR, sx, 0.33);
+  set(LM.LEFT_HIP, sx, 0.60);
+  set(LM.LEFT_KNEE, sx, 0.75);
+  set(LM.LEFT_ANKLE, sx, 0.92);
+  set(LM.RIGHT_SHOULDER, 0.55, sy);
+  set(LM.RIGHT_EAR, 0.55, 0.33);
+  set(LM.RIGHT_HIP, 0.55, 0.60);
+  set(LM.RIGHT_KNEE, 0.55, 0.75);
+  set(LM.RIGHT_ANKLE, 0.55, 0.92);
+
+  const ex = sx;
+  const ey = sy + len;
+  set(LM.LEFT_ELBOW, ex, ey);
+  set(LM.RIGHT_ELBOW, 0.55, ey);
+  const rad = (elbowDeg * Math.PI) / 180;
+  const ux = Math.sin(Math.PI - rad);
+  const uy = Math.cos(Math.PI - rad);
+  set(LM.LEFT_WRIST, ex + ux * len, ey + uy * len);
+  set(LM.RIGHT_WRIST, 0.55 - ux * len, ey + uy * len);
+  return lm;
+}
+
+/** 弯举的阶段划分，与 repCounter 配置一致 */
+function curlPhase(deg: number): 'top' | 'moving' | 'bottom' {
+  if (deg >= 150) return 'top';
+  if (deg >= 70) return 'moving';
+  return 'bottom';
+}
+
+/** 造一个弯举引擎，先把宽高比设成 1 */
+function makeCurlEngine(): RuleEngine {
+  setVideoAspectRatio(1);
+  const ex = getExercise('db-curl');
+  assertEqual(ex !== null, true, '哑铃弯举应存在');
+  return new RuleEngine(ex!, new ConfidenceGate(), 'left');
+}
+
+test('弯举时肘角在减小，方向应判定为 down 而非 up', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (const d of [165, 155, 145, 135, 125]) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  // 弯举 = 肘角数值减小 = down。写成 up 会让规则永不触发
+  assertEqual(eng.getDirection('curl-top'), 'down', '弯举方向应为 down');
+});
+
+test('正常弯举一路到底不打断', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  const noisy: string[] = [];
+  for (let d = 165; d >= 45; d -= 10) {
+    const v = eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+    for (const x of v) noisy.push(`${d}°:${x.ruleId}`);
+  }
+  assertEqual(noisy.length, 0, `弯举途中不该报错，实际报了：${noisy.join(',')}`);
+});
+
+test('弯到 110° 停住不动才提示没弯到位', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 165; d >= 110; d -= 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  // 停住后 400ms 内不该报
+  const early = eng.evaluate(curlPose(110), 'moving', (t += 100));
+  assertEqual(early.length, 0, '刚停下就报太急');
+  // 停够 400ms 才报
+  let reported = false;
+  for (let i = 0; i < 12; i += 1) {
+    const v = eng.evaluate(curlPose(110), 'moving', (t += 40));
+    if (v.some((x) => x.ruleId === 'curl-top')) reported = true;
+  }
+  assertEqual(reported, true, '停住后应提示没弯到位');
+});
+
+test('弯到 45° 属于正常幅度，不该报错', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 165; d >= 45; d -= 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  let reported = false;
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(45), 'bottom', (t += 40));
+    if (v.some((x) => x.ruleId === 'curl-top')) reported = true;
+  }
+  assertEqual(reported, false, '45° 是正常弯举幅度，不该报错');
+});
+
+test('弯到 20° 弯过头了，要提示', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 165; d >= 20; d -= 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  let msg = '';
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(20), 'bottom', (t += 40));
+    const hit = v.find((x) => x.ruleId === 'curl-top');
+    if (hit && !msg) msg = hit.message;
+  }
+  assertEqual(msg.includes('弯得太紧'), true, `20° 应提示弯太紧，实际：${msg}`);
+});
+
+test('下放到 110° 停住才提示下放不够', () => {
+  /*
+   * 规则区间是 [120,178]，所以 130° 属于合法值，不该报。
+   * 只有放到 120° 以下（这里取 110°）才算真的没放直。
+   */
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 45; d <= 110; d += 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  // 刚停下不报
+  const early = eng.evaluate(curlPose(110), 'moving', (t += 100));
+  assertEqual(early.length, 0, '刚停下就报太急');
+  let reported = false;
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(110), 'moving', (t += 40));
+    if (v.some((x) => x.ruleId === 'curl-bottom')) reported = true;
+  }
+  assertEqual(reported, true, '只放到 110° 应提示下放不够');
+});
+
+test('下放到 130° 属于合法幅度，不该报', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 45; d <= 130; d += 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  let reported = false;
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(130), 'moving', (t += 40));
+    if (v.some((x) => x.ruleId === 'curl-bottom')) reported = true;
+  }
+  assertEqual(reported, false, '130° 在 [120,178] 内，不该报');
+});
+
+test('下放到 165° 属于正常，不该提示下放不够', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 45; d <= 165; d += 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  let reported = false;
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(165), 'top', (t += 40));
+    if (v.some((x) => x.ruleId === 'curl-bottom' && x.message.includes('下放不够'))) {
+      reported = true;
+    }
+  }
+  assertEqual(reported, false, '165° 已接近伸直，不该提示下放不够');
+});
+
+test('完全伸直 180° 要提示留微屈', () => {
+  const eng = makeCurlEngine();
+  let t = 0;
+  for (let d = 45; d <= 180; d += 10) {
+    eng.evaluate(curlPose(d), curlPhase(d), (t += 40));
+  }
+  let msg = '';
+  for (let i = 0; i < 14; i += 1) {
+    const v = eng.evaluate(curlPose(180), 'top', (t += 40));
+    const hit = v.find((x) => x.ruleId === 'curl-bottom');
+    if (hit && !msg) msg = hit.message;
+  }
+  assertEqual(msg.includes('留一点微屈'), true, `180° 应提示留微屈，实际：${msg}`);
+});
+
+test('弯举的两条幅度规则都配了停留检测', () => {
+  const ex = getExercise('db-curl')!;
+  for (const id of ['curl-top', 'curl-bottom']) {
+    const r = ex.rules.find((x) => x.id === id);
+    assertEqual(r !== undefined, true, `缺少规则 ${id}`);
+    assertEqual((r!.requireStallMs ?? 0) > 0, true, `${id} 应配置 requireStallMs`);
   }
 });
 
