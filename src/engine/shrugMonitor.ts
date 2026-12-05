@@ -61,7 +61,7 @@ export interface ShrugVerdict {
  * 这才是「耸肩」这个动作的本质：肩膀主动朝耳朵收，
  * 是一个相对自身近期状态的变化，不是绝对高度。
  */
-const DEFAULT_BASELINE_WINDOW = 45;
+const DEFAULT_BASELINE_WINDOW = 25;
 /**
  * 触发阈值：耳肩距比滑动基线小 40%。
  *

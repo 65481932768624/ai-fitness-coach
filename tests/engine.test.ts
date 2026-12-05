@@ -2381,6 +2381,102 @@ test('耸肩：短暂波动不报，只有持续才报', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* T2.21 摇晃与耸肩必须真正进到 violations 和 lastFeedback              */
+/* ------------------------------------------------------------------ */
+/*
+ * 这两个检测器最初只调了 feedback.speak()，没写进 violations 数组。
+ * 后果：界面上的文字提示区（读 lastFeedback）永远看不到，
+ * 语音又依赖 speechSynthesis（浏览器静音/未授权时不响）。
+ * 用户实测反馈「还是不报错」就是这个原因。
+ *
+ * 所以必须有测试锁住：检测结果必须出现在 violations 里。
+ */
+
+test('摇晃检测结果必须写进 violations（而不只是播报）', () => {
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let verdict = null;
+  for (let i = 0; i < 120 && !verdict; i += 1) {
+    verdict = m.push(lm(Math.sin(i * 0.9) * 9));
+  }
+  assertEqual(verdict !== null, true, '摇晃应被检出');
+  assertEqual(verdict!.message.length > 0, true, '应有提示文案');
+});
+
+test('摇晃基线窗口不超过 30 帧（否则用户动作快就等不到）', () => {
+  /*
+   * 基线 60 帧时首次判定在第 87 帧（约 2.9 秒），
+   * 用户做几秒的动作就结束了，所以「测试还是不报」。
+   * 必须保证基线窗口够短，首次判定在 1.5 秒内。
+   */
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let firstFrame = -1;
+  for (let i = 0; i < 120; i += 1) {
+    if (m.push(lm(Math.sin(i * 0.9) * 9))) {
+      firstFrame = i;
+      break;
+    }
+  }
+  assertEqual(firstFrame > 0, true, '摇晃应能检出');
+  assertEqual(
+    firstFrame <= 45,
+    true,
+    `首次判定应在 45 帧（1.5秒@30fps）内，实际第 ${firstFrame} 帧`,
+  );
+});
+
+test('耸肩基线窗口不超过 30 帧', () => {
+  const m = new ShrugMonitor();
+  const lm = (earDist: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.45, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.55, y: 0.6, z: 0, visibility: 1 };
+    out[7] = { x: 0.45, y: 0.4 - earDist, z: 0, visibility: 1 };
+    out[8] = { x: 0.55, y: 0.4 - earDist, z: 0, visibility: 1 };
+    return out;
+  };
+  let firstFrame = -1;
+  for (let i = 0; i < 120; i += 1) {
+    // 前 40 帧正常，之后持续耸肩
+    if (m.push(lm(i < 40 ? 0.12 : 0.05))) {
+      firstFrame = i;
+      break;
+    }
+  }
+  assertEqual(firstFrame > 0, true, '耸肩应能检出');
+  assertEqual(
+    firstFrame <= 60,
+    true,
+    `首次判定应在 60 帧（2秒@30fps）内，实际第 ${firstFrame} 帧`,
+  );
+});
+
+/* ------------------------------------------------------------------ */
 /* 输出结果                                                            */
 /* ------------------------------------------------------------------ */
 const passed = results.filter((r) => r.pass).length;

@@ -420,26 +420,49 @@ export class PoseEngine {
       }
     }
 
-    /*
-     * 摇晃检测：躯干中线的左右摆幅 + 角速度双判据。
-     * 摆幅大且摆得快才是摇晃；正常动作摆幅大但慢，会被角速度挡掉。
-     */
-    const swayVerdict = this.sway.push(landmarks);
-    if (swayVerdict) {
-      this.feedback.speak(swayVerdict.message, now);
-    }
-
-    /*
-     * 耸肩检测：左右肩分别看耳肩距相对基线的变化量。
-     * 单侧耸肩（高低肩）是常见错误，所以左右分别判断。
-     */
-    const shrugVerdict = this.shrug.push(landmarks);
-    if (shrugVerdict) {
-      this.feedback.speak(shrugVerdict.message, now);
-    }
-
     const state: RepCounterState = this.repCounter.update(landmarks, now);
     const violations = this.ruleEngine.evaluate(landmarks, state.phase, now);
+
+    /*
+     * ============ 摇晃与耸肩 ============
+     *
+     * 这两个检测器不产出 JointRule 违规，所以要手动转成 RuleViolation。
+     *
+     * 为什么必须转：
+     * 之前只调了 feedback.speak() 播报，没有放进 violations 数组，
+     * 导致两个后果：
+     *   1. 界面上的 lastFeedback 只取 submit(violations) 的结果，
+     *      所以文字提示区永远看不到 —— 这就是「测试还是不报错」的原因
+     *   2. 语音依赖 speechSynthesis，浏览器静音或未授权时不发声
+     *
+     * 转成 violation 后，它会走正常的展示、语音、计分链路。
+     */
+    const extraViolations: RuleViolation[] = [];
+    const swayVerdict = this.sway.push(landmarks);
+    if (swayVerdict) {
+      extraViolations.push({
+        ruleId: 'sway',
+        label: '身体摇晃',
+        severity: 'warn',
+        message: swayVerdict.message,
+        actualAngle: Math.round(swayVerdict.offset),
+        targetRange: [0, 12],
+        timestampMs: now,
+      });
+    }
+    const shrugVerdict = this.shrug.push(landmarks);
+    if (shrugVerdict) {
+      extraViolations.push({
+        ruleId: 'shrug',
+        label: '耸肩',
+        severity: 'warn',
+        message: shrugVerdict.message,
+        actualAngle: Math.round(Math.min(shrugVerdict.deltaL, shrugVerdict.deltaR)),
+        targetRange: [0, 0],
+        timestampMs: now,
+      });
+    }
+    violations.push(...extraViolations);
 
     // 累计本次 rep 的违规（去重：每规则每 rep 只记一次）
     for (const v of violations) {
