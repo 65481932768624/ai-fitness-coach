@@ -38,7 +38,7 @@
  * 下落占整个动作 39% 的时间，不区分方向必然误报。
  */
 
-import { LM, PAIRS, TRIPLES } from '../constants/landmarks';
+import { PAIRS, TRIPLES } from '../constants/landmarks';
 import type { CameraGuide, ExerciseConfig, JointRule } from '../types/exercise';
 
 /** 一个动作的精调覆盖 */
@@ -167,25 +167,6 @@ const PULLDOWN_RULES: JointRule[] = [
     messageHigh: '后仰太多了，腰别反弓，收到 15° 以内',
     severity: 'warn',
     weight: 20,
-    activePhases: ['bottom'],
-  },
-  {
-    id: 'shoulder-shrug',
-    label: '耸肩',
-    triple: { a: LM.LEFT_EAR, b: LM.LEFT_SHOULDER },
-    metric: 'vDist',
-    /*
-     * 区间依据（实测 SVID_120621，482 帧）：
-     *   耳肩垂直距 5.7–10.8（vDist 单位 = 归一化y差 × 100），p50=9.1
-     * 原来写 [4,100]，但真人最小也有 5.7，永远不会小于 4，
-     * 所以这条规则一次都没触发过 —— 这就是耸肩检测不出来的原因。
-     * 现在下限取 7.0（略低于 p50=9.1），耸肩时肩靠近耳朵、距离变小，能触发。
-     */
-    targetRange: [7, 100],
-    messageLow: '耸肩了，先把肩膀放下来再拉',
-    messageHigh: '肩膀沉得太多，自然下沉就好',
-    severity: 'error',
-    weight: 25,
     activePhases: ['bottom'],
   },
 ];
@@ -393,22 +374,6 @@ const LATERAL_RAISE_RULES: JointRule[] = [
    * 实测侧平举下落 388ms / 上举 610ms，下落比上举快 1.6 倍，
    * TempoMonitor 用这个比例就能发现离心失控。
    */
-  {
-    id: 'shrug',
-    label: '耸肩',
-    triple: { a: LM.LEFT_EAR, b: LM.LEFT_SHOULDER },
-    metric: 'vDist',
-    /*
-     * 区间依据（实测 SVID_121133，583 帧）：
-     *   耳肩垂直距 9.6–14.4，p50=13.1
-     * 原来 [4,100] 永不触发。下限取 11.0（低于 p50）。
-     */
-    targetRange: [11, 100],
-    messageLow: '耸肩了，肩膀远离耳朵再抬',
-    messageHigh: '肩膀沉得太多，自然下沉就好',
-    severity: 'error',
-    weight: 20,
-  },
 ];
 
 const LATERAL_RAISE_CUES = [
@@ -498,23 +463,6 @@ const BENCHPRESS_RULES: JointRule[] = [
     severity: 'error',
     weight: 25,
     activePhases: ['bottom'],
-  },
-  {
-    id: 'scapula-shrug',
-    label: '肩胛稳定',
-    triple: { a: LM.LEFT_EAR, b: LM.LEFT_SHOULDER },
-    metric: 'vDist',
-    /*
-     * 区间依据（实测 SVID_120426，685 帧）：
-     *   耳肩垂直距 9.6–15.9，p50=12.2
-     * 原来 [4,100] 永不触发。下限取 11.0。
-     */
-    targetRange: [11, 100],
-    messageLow: '推起时耸肩了，肩胛贴紧凳面别送肩',
-    messageHigh: '肩膀沉得太多，自然下沉就好',
-    severity: 'warn',
-    weight: 15,
-    activePhases: ['top'],
   },
 ];
 
@@ -639,22 +587,6 @@ const CURL_RULES: JointRule[] = [
     weight: 25,
     activePhases: ['bottom'],
     // 区间来自实测：躯干倾角 max=15.9°，取 15 作为上限
-  },
-  {
-    id: 'shrug',
-    label: '耸肩',
-    triple: { a: LM.LEFT_EAR, b: LM.LEFT_SHOULDER },
-    metric: 'vDist',
-    /*
-     * 区间依据（实测 SVID_20261205_121252，380 帧）：
-     *   耳肩垂直距 8.5–13.2，p50=11.5
-     * 原来 [4,100] 永不触发。下限取 10.0。
-     */
-    targetRange: [10, 100],
-    messageLow: '耸肩了，肩膀放下来再弯',
-    messageHigh: '肩膀沉得太多，自然下沉就好',
-    severity: 'warn',
-    weight: 15,
   },
 ];
 

@@ -1,0 +1,263 @@
+/**
+ * shrugMonitor —— 耸肩检测（基于耳肩距的**变化量**，不是绝对值）。
+ *
+ * ============ 为什么改成变化量 ============
+ *
+ * 原来用 vDist 绝对值 + 固定阈值（如 [4,100]），有两个致命问题：
+ *
+ * 1. **绝对阈值不可移植**。耳肩距取决于拍摄距离、身高、体型、机位角度。
+ *    实测同一批视频里，耳肩距中位从 9.0（深蹲）到 13.1（侧平举），
+ *    差 45%。给每个动作单独标阈值只是打补丁，换个人拍就失效。
+ *
+ * 2. **绝对值不反映"耸肩"这个动作**。耸肩的本质是「肩膀朝耳朵移动」，
+ *    是一个**相对自身基线的变化**。一个人天生脖子短（耳肩距小）
+ *    并不代表他在耸肩。
+ *
+ * 所以改成：先建立基线（前若干帧的中位数），之后只关心
+ * 「当前耳肩距比基线小了多少」。耸肩 = 明显变小。
+ *
+ * ============ 左右肩分别判断 ============
+ *
+ * 用户要求「左右肩到耳朵的垂直距离变化」。单侧耸肩（高低肩）
+ * 是常见错误，所以左右分别算，任一侧超过阈值就报，
+ * 并在消息里指出是哪一侧。
+ */
+
+import type { Landmark } from '../types/pose';
+
+/** 耸肩判定 */
+export interface ShrugVerdict {
+  kind: 'shrug';
+  /** 左侧耳肩距相对基线的变化（正=变大/肩下沉，负=变小/耸肩） */
+  deltaL: number;
+  /** 右侧 */
+  deltaR: number;
+  /** 哪一侧触发：'left' | 'right' | 'both' */
+  side: 'left' | 'right' | 'both';
+  message: string;
+}
+
+/*
+ * 默认参数。
+ *
+ * ============ 为什么基线不能用「前 N 帧」 ============
+ *
+ * 试过用前 15 帧的中位数当基线，5 个真人动作全部误报。
+ * 原因是开场那段不代表这个人的常态：
+ *
+ *   深蹲：前 15 帧中位 10.0，全程 p50 只有 9.0 —— 基线偏高 1.0
+ *   卧推：前 15 帧 R=6.2，全程 R 的 p50 只有 4.6 —— 偏高 1.6
+ *
+ * 基线一旦偏高，后面正常动作看起来就像「肩膀沉下去了」，
+ * 或者反过来基线偏低时正常动作像耸肩。
+ *
+ * 而且真人耳肩距全程自然波动很大（下拉的右肩从 3.6 到 10.6），
+ * 这个波动本身就超过任何固定阈值。
+ *
+ * ============ 改成滑动中位数 ============
+ *
+ * 用最近 N 帧的中位数当基线，跟随动作缓慢变化，
+ * 只对「突然的、持续的」耳肩距缩小有反应。
+ * 这才是「耸肩」这个动作的本质：肩膀主动朝耳朵收，
+ * 是一个相对自身近期状态的变化，不是绝对高度。
+ */
+const DEFAULT_BASELINE_WINDOW = 45;
+/**
+ * 触发阈值：耳肩距比滑动基线小 25%。
+ *
+ * 实测真人正常动作的耳肩距波动（相对 p50）：
+ *   下拉  ±1.7  (±19%)
+ *   侧平举 ±1.9  (±15%)
+ *   弯举  ±1.5  (±13%)
+ *   卧推  ±2.6  (±21%)
+ *   深蹲  ±1.5  (±17%)
+ * 最大 21%，所以取 25% 留余量。用户要求「先调低一点」，
+ * 这个值已经是能工作的下限附近。
+ */
+const DEFAULT_SHRUG_RATIO = 0.25;
+/** 绝对下限 1.5（vDist 单位），避免基线很小时过度敏感 */
+const DEFAULT_MIN_ABS_DELTA = 1.5;
+/*
+ * 连续多少帧满足才报。
+ *
+ * 这是区分「真耸肩」和「自然波动」的唯一有效手段：
+ * 两者在耳肩距变化量上数值重叠（正常波动 3-7 单位，
+ * 真耸肩 3-5 单位），单帧无法区分。
+ *
+ * 但时间特征不同：
+ * - 自然波动：随动作起伏，几十毫秒就过去
+ * - 真耸肩：持续保持，至少几百毫秒
+ *
+ * 15 帧 @30fps ≈ 0.5 秒，足以滤掉自然波动。
+ */
+const DEFAULT_CONFIRM_FRAMES = 15;
+/** 触发后需要回落多少才允许再次触发（滞回） */
+const DEFAULT_RELEASE_RATIO = 0.5;
+
+/**
+ * 耸肩监控器。
+ *
+ * 用法：
+ *   const shrug = new ShrugMonitor();
+ *   const verdict = shrug.push(landmarks);   // 每帧
+ */
+export class ShrugMonitor {
+  /** 滑动窗口缓冲（同时用于算基线） */
+  private bufL: number[] = [];
+  private bufR: number[] = [];
+
+  /** 连续满足阈值的帧数 */
+  private streakL = 0;
+  private streakR = 0;
+  /** 是否已经报过（滞回用） */
+  private armedL = true;
+  private armedR = true;
+  private announced = false;
+
+  private readonly baselineWindow: number;
+  private readonly ratio: number;
+  private readonly minAbsDelta: number;
+  private readonly confirmFrames: number;
+  private readonly releaseRatio: number;
+
+  constructor(opts?: {
+    baselineWindow?: number;
+    ratio?: number;
+    minAbsDelta?: number;
+    confirmFrames?: number;
+    releaseRatio?: number;
+  }) {
+    this.baselineWindow = opts?.baselineWindow ?? DEFAULT_BASELINE_WINDOW;
+    this.ratio = opts?.ratio ?? DEFAULT_SHRUG_RATIO;
+    this.minAbsDelta = opts?.minAbsDelta ?? DEFAULT_MIN_ABS_DELTA;
+    this.confirmFrames = opts?.confirmFrames ?? DEFAULT_CONFIRM_FRAMES;
+    this.releaseRatio = opts?.releaseRatio ?? DEFAULT_RELEASE_RATIO;
+  }
+
+  /**
+   * 喂一帧。返回判定或 null。
+   *
+   * 耳肩距 = 肩.y - 耳.y（归一化坐标，y 向下为正）。
+   * 肩在耳下方时为正，耸肩时肩朝耳移动 → 距离变小。
+   */
+  push(landmarks: Landmark[]): ShrugVerdict | null {
+    if (landmarks.length < 33) {
+      return null;
+    }
+    const earL = landmarks[7];
+    const earR = landmarks[8];
+    const shL = landmarks[11];
+    const shR = landmarks[12];
+    if (!earL || !earR || !shL || !shR) {
+      return null;
+    }
+    // 四个点都要看得见
+    const vis = Math.min(earL.visibility, earR.visibility, shL.visibility, shR.visibility);
+    if (vis < 0.5) {
+      return null;
+    }
+
+    // 乘以 100 换成与 vDist 相同的量纲，便于和实测数据对照
+    const dL = (shL.y - earL.y) * 100;
+    const dR = (shR.y - earR.y) * 100;
+    if (dL <= 0 || dR <= 0) {
+      // 肩在耳上方，姿态异常，不参与判定
+      return null;
+    }
+
+    this.bufL.push(dL);
+    this.bufR.push(dR);
+    if (this.bufL.length > this.baselineWindow) {
+      this.bufL.shift();
+      this.bufR.shift();
+    }
+    // 窗口不满时先攒数据
+    if (this.bufL.length < this.baselineWindow) {
+      return null;
+    }
+
+    /*
+     * 滑动中位数当基线。用中位数而不是均值，
+     * 因为耸肩本身会把均值拉低，中位数更抗污染。
+     */
+    const baseL = median(this.bufL);
+    const baseR = median(this.bufR);
+
+    // 相对基线的变化：负值 = 耳肩距变小 = 耸肩
+    const deltaL = dL - baseL;
+    const deltaR = dR - baseR;
+
+    const thrL = Math.max(this.minAbsDelta, baseL * this.ratio);
+    const thrR = Math.max(this.minAbsDelta, baseR * this.ratio);
+
+    const shruggingL = deltaL < -thrL;
+    const shruggingR = deltaR < -thrR;
+
+    // 连续帧确认，过滤单帧噪声
+    this.streakL = shruggingL ? this.streakL + 1 : 0;
+    this.streakR = shruggingR ? this.streakR + 1 : 0;
+
+    // 滞回：回落到阈值一半以内才重新武装
+    if (deltaL > -thrL * this.releaseRatio) {
+      this.armedL = true;
+    }
+    if (deltaR > -thrR * this.releaseRatio) {
+      this.armedR = true;
+    }
+
+    const hitL = this.streakL >= this.confirmFrames && this.armedL;
+    const hitR = this.streakR >= this.confirmFrames && this.armedR;
+    if (!hitL && !hitR) {
+      return null;
+    }
+    if (this.announced) {
+      return null;
+    }
+
+    this.announced = true;
+    if (hitL) {
+      this.armedL = false;
+    }
+    if (hitR) {
+      this.armedR = false;
+    }
+
+    const side: ShrugVerdict['side'] = hitL && hitR ? 'both' : hitL ? 'left' : 'right';
+    const message =
+      side === 'both'
+        ? '两侧肩膀都耸起来了，沉下去，用背发力'
+        : side === 'left'
+          ? '左肩耸起来了，沉下去，用背发力'
+          : '右肩耸起来了，沉下去，用背发力';
+
+    return { kind: 'shrug', deltaL, deltaR, side, message };
+  }
+
+  /** 当前基线（调试用） */
+  getBaseline(): { left: number | null; right: number | null } {
+    return {
+      left: this.bufL.length >= this.baselineWindow ? median(this.bufL) : null,
+      right: this.bufR.length >= this.baselineWindow ? median(this.bufR) : null,
+    };
+  }
+
+  reset(): void {
+    this.bufL = [];
+    this.bufR = [];
+    this.streakL = 0;
+    this.streakR = 0;
+    this.armedL = true;
+    this.armedR = true;
+    this.announced = false;
+  }
+}
+
+/** 中位数 */
+function median(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
+}

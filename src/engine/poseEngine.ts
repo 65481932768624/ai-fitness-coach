@@ -31,6 +31,7 @@ import { RuleEngine } from './ruleEngine';
 import { inferTempoConfig, TempoMonitor } from './tempoMonitor';
 import { inferShapeConfig, pickDominantTriple, ShapeMonitor } from './shapeMonitor';
 import { SwayMonitor } from './swayMonitor';
+import { ShrugMonitor } from './shrugMonitor';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
 
@@ -55,6 +56,11 @@ export class PoseEngine {
    * 所以必须单独一个监控器。
    */
   private readonly sway = new SwayMonitor();
+  /**
+   * 耸肩检测。用耳肩距相对基线的**变化量**，
+   * 而不是绝对值 —— 绝对值受体型、拍摄距离影响，不可移植。
+   */
+  private readonly shrug = new ShrugMonitor();
   /** 形态监控用的主导关节三点，初始化时从规则推断 */
   private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
@@ -183,6 +189,7 @@ export class PoseEngine {
     this.tempo?.reset();
     this.shape?.reset();
     this.sway.reset();
+    this.shrug.reset();
     this.ruleEngine?.resetDirection();
   }
 
@@ -414,13 +421,21 @@ export class PoseEngine {
     }
 
     /*
-     * 摇晃检测：只看躯干左右倾斜角的换向频率。
-     * 实测正常动作 30 帧内最多 6 次换向，摇晃时 8 次以上。
-     * 门槛 8，每次训练只提醒一次。
+     * 摇晃检测：躯干中线的左右摆幅 + 角速度双判据。
+     * 摆幅大且摆得快才是摇晃；正常动作摆幅大但慢，会被角速度挡掉。
      */
     const swayVerdict = this.sway.push(landmarks);
     if (swayVerdict) {
       this.feedback.speak(swayVerdict.message, now);
+    }
+
+    /*
+     * 耸肩检测：左右肩分别看耳肩距相对基线的变化量。
+     * 单侧耸肩（高低肩）是常见错误，所以左右分别判断。
+     */
+    const shrugVerdict = this.shrug.push(landmarks);
+    if (shrugVerdict) {
+      this.feedback.speak(shrugVerdict.message, now);
     }
 
     const state: RepCounterState = this.repCounter.update(landmarks, now);

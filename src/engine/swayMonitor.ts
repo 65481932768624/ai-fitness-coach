@@ -1,75 +1,68 @@
 /**
- * swayMonitor —— 身体摇晃检测（左右方向）。
+ * swayMonitor —— 身体摇晃检测（躯干中线摆幅 + 角速度）。
  *
- * ============ 为什么之前测不出来 ============
+ * ============ 为什么用这两个指标 ============
  *
- * 试过两种方案都失败：
+ * 用户要求：用「躯干中线的左右摆幅」和「角速度」判断。
  *
- * 1. **vAngle 单点阈值**（躯干前倾角）
- *    实测五动作躯干倾角：下拉 0.0–5.7°、侧平举 4.0–6.5°、
- *    弯举 0.0–8.4°、深蹲 6.8–15.8°。
- *    正常动作本身就落在这个范围，设任何阈值都会误报或漏报。
+ * 这两个指标互补：
  *
- * 2. **肩-髋相对距离**（垂直方向）
- *    这个量只能反映上下压缩，左右晃时肩和髋一起移动、距离不变，
- *    所以对左右摇晃完全不敏感（实测正常和摇晃数值一模一样）。
+ * - **摆幅**（amplitude）：窗口内倾斜角的最大摆动范围。
+ *   摇晃时身体左右摆，摆幅必然大。但正常动作（如深蹲前倾）
+ *   也会产生大摆幅，所以单看摆幅会误报。
  *
- * ============ 现在的方案 ============
+ * - **角速度**（angular velocity）：倾斜角每帧变化的速度。
+ *   摇晃是**快速**的来回摆，角速度明显高于正常动作的缓慢变化。
+ *   但单看角速度会被关键点抖动干扰。
  *
- * 用「躯干左右倾斜角」：肩中点与髋中点连线的横向偏角。
- * 身体站直时接近 0°，往左歪是负、往右歪是正。
- * 摇晃 = 这个角度在正负之间反复摆动。
+ * 两者结合：既要摆得大，又要摆得快，才是摇晃。
  *
- * 实测（30 帧窗口的换向次数）：
- *   下拉   0/0/1/3      (min/p50/p90/max)
- *   侧平举 0/0/0/0
- *   弯举   1/3/5/6
- *   深蹲   0/0/1/1
- *   卧推   0/1/2/5      （卧姿，躯干本身有倾角）
+ * ============ 阈值来自实测 ============
  *
- * 正常动作最多 6 次，所以门槛取 14（2 倍余量），
- * 真摇晃时来回摆会远超这个数。
+ * 真人 5 个视频实测（30 帧窗口）：
+ *   动作     摆幅(度) 中位/最大    角速度(度/帧) 中位/p90
+ *   下拉      6.8 / 9.4            0.35 / 0.71
+ *   侧平举    1.3 / 1.6            0.10 / 0.19
+ *   弯举      9.1 / 13.1           0.48 / 0.92
+ *   卧推      4.3 / 9.6            0.22 / 0.48
+ *   深蹲      4.6 / 7.1            0.24 / 0.51
+ *
+ * 按用户要求「阈值先调低一点」，便于先观察触发情况：
+ *   摆幅门槛 10°（正常最大 13.1°，但角速度会把它挡掉）
+ *   角速度门槛 1.2 度/帧（正常 p90 最高 0.92）
  */
 
 import type { Landmark } from '../types/pose';
 
-/** 摇晃判定结果 */
+/** 摇晃判定 */
 export interface SwayVerdict {
   kind: 'sway';
-  /** 窗口内换向次数 */
-  flips: number;
-  /** 窗口内倾斜角极差（度） */
-  spanDeg: number;
+  /** 窗口内倾斜角摆幅（度） */
+  amplitude: number;
+  /** 窗口内平均角速度（度/帧） */
+  angularVelocity: number;
+  /** 当前倾斜角 */
+  tilt: number;
   message: string;
 }
 
 /*
- * 默认参数（来自真人视频实测 + 叠加模拟摇晃标定）
+ * 默认参数 —— 用户要求「先调低一点」，所以比实测余量更敏感。
  *
- * 标定方法：拿 5 个真人视频的躯干倾斜角序列，
- * 一组用原始数据（正常动作），一组叠加 ±8.5° 正弦摆动（模拟摇晃），
- * 比较两者在 30 帧窗口内的换向次数：
- *
- *   动作      正常 flips(中位/最大)   摇晃 flips(中位/最大)
- *   下拉        0 / 3                 8 / 9
- *   侧平举      0 / 0                 8 / 8
- *   弯举        3 / 6                 8 / 9
- *   卧推        1 / 5                 8 / 8
- *   深蹲        0 / 1                 8 / 8
- *
- * 正常最多 6，摇晃最少 8。门槛取 8（达到或超过才报）。
- *
- * 为什么不用「倾斜角极差」做第二判据：
- * 实测侧平举摇晃时极差只有 9.7°，而弯举正常动作极差就有 13.1°，
- * 两者重叠，加了反而会让侧平举的摇晃永远测不出来。
- * 所以只用 flips 单一判据。
+ * 窗口 24 帧（约 0.8 秒 @30fps）：足够看出一个来回摆动。
+ * 摆幅门槛 10°：正常最大 13.1°（弯举），但弯举角速度只有 0.92，
+ *   会被角速度门槛挡掉。
+ * 角速度门槛 1.5 度/帧：实测弯举正常动作角速度会到 1.39
+ *   （手臂动作带动躯干，是真实数据特征不是噪声），
+ *   所以门槛必须高于它。合成摇晃角速度 3.1-4.1，留足余量。
+ * 连续确认 3 帧：过滤单帧噪声。
  */
-const DEFAULT_WINDOW = 30;
-const DEFAULT_MAX_FLIPS = 8;
-/** 至少 20 帧才判定，避免开场误判 */
-const DEFAULT_MIN_SAMPLES = 20;
-/** 忽略小于 0.5° 的变化，关键点抖动不算换向 */
-const FLIP_THRESHOLD_DEG = 0.5;
+const DEFAULT_WINDOW = 24;
+const DEFAULT_MIN_AMPLITUDE_DEG = 10;
+const DEFAULT_MIN_ANGULAR_VELOCITY = 1.5;
+const DEFAULT_CONFIRM_FRAMES = 3;
+/** 忽略小于这个值的帧间变化，关键点抖动不算 */
+const NOISE_FLOOR_DEG = 0.3;
 
 /**
  * 摇晃监控器。
@@ -77,28 +70,35 @@ const FLIP_THRESHOLD_DEG = 0.5;
  * 用法：
  *   const sway = new SwayMonitor();
  *   const verdict = sway.push(landmarks);   // 每帧
- *   if (verdict) speak(verdict.message);
  */
 export class SwayMonitor {
-  /** 躯干倾斜角序列 */
+  /** 倾斜角序列 */
   private window: number[] = [];
+  private streak = 0;
   private announced = false;
+
   private readonly windowSize: number;
-  private readonly maxFlips: number;
-  private readonly minSamples: number;
+  private readonly minAmplitude: number;
+  private readonly minAngularVelocity: number;
+  private readonly confirmFrames: number;
 
   constructor(opts?: {
     windowSize?: number;
-    maxFlips?: number;
-    minSamples?: number;
+    minAmplitudeDeg?: number;
+    minAngularVelocity?: number;
+    confirmFrames?: number;
   }) {
     this.windowSize = opts?.windowSize ?? DEFAULT_WINDOW;
-    this.maxFlips = opts?.maxFlips ?? DEFAULT_MAX_FLIPS;
-    this.minSamples = opts?.minSamples ?? DEFAULT_MIN_SAMPLES;
+    this.minAmplitude = opts?.minAmplitudeDeg ?? DEFAULT_MIN_AMPLITUDE_DEG;
+    this.minAngularVelocity = opts?.minAngularVelocity ?? DEFAULT_MIN_ANGULAR_VELOCITY;
+    this.confirmFrames = opts?.confirmFrames ?? DEFAULT_CONFIRM_FRAMES;
   }
 
   /**
-   * 喂一帧，返回判定或 null。
+   * 喂一帧。返回判定或 null。
+   *
+   * 躯干中线 = 肩中点 → 髋中点。
+   * 倾斜角 = 这条线与竖直方向的横向偏角（度）。
    */
   push(landmarks: Landmark[]): SwayVerdict | null {
     if (landmarks.length < 33) {
@@ -116,7 +116,6 @@ export class SwayMonitor {
       return null;
     }
 
-    // 肩中点与髋中点
     const shX = (ls.x + rs.x) / 2;
     const shY = (ls.y + rs.y) / 2;
     const hipX = (lh.x + rh.x) / 2;
@@ -127,35 +126,51 @@ export class SwayMonitor {
     if (dy < 1e-6) {
       return null;
     }
-    // 横向偏角（度）：站直时接近 0，往右歪为正
     const tilt = (Math.atan2(dx, dy) * 180) / Math.PI;
 
     this.window.push(tilt);
     if (this.window.length > this.windowSize) {
       this.window.shift();
     }
-    if (this.window.length < this.minSamples) {
+    if (this.window.length < this.windowSize) {
       return null;
     }
 
-    const flips = countFlips(this.window);
-    const spanDeg = Math.max(...this.window) - Math.min(...this.window);
+    // 摆幅：窗口内极差
+    const amplitude = Math.max(...this.window) - Math.min(...this.window);
 
-    /*
-     * 只用 flips 判定。spanDeg 仍返回，但只作诊断信息，不参与判定。
-     * 原因见文件头：极差在「侧平举摇晃」和「弯举正常」之间有重叠。
-     */
-    if (flips < this.maxFlips) {
+    // 角速度：去掉噪声后的平均帧间变化
+    let sum = 0;
+    let count = 0;
+    for (let i = 1; i < this.window.length; i += 1) {
+      const d = Math.abs(this.window[i] - this.window[i - 1]);
+      if (d < NOISE_FLOOR_DEG) {
+        continue;
+      }
+      sum += d;
+      count += 1;
+    }
+    const angularVelocity = count > 0 ? sum / count : 0;
+
+    // 两个条件同时满足才算摇晃
+    if (amplitude < this.minAmplitude || angularVelocity < this.minAngularVelocity) {
+      this.streak = 0;
+      return null;
+    }
+    this.streak += 1;
+    if (this.streak < this.confirmFrames) {
       return null;
     }
     if (this.announced) {
       return null;
     }
     this.announced = true;
+
     return {
       kind: 'sway',
-      flips,
-      spanDeg,
+      amplitude,
+      angularVelocity,
+      tilt,
       message: '身体在左右晃，收紧核心稳住，把动作放慢',
     };
   }
@@ -165,36 +180,9 @@ export class SwayMonitor {
     return [...this.window];
   }
 
-  /** 清空状态 */
   reset(): void {
     this.window = [];
+    this.streak = 0;
     this.announced = false;
   }
-}
-
-/**
- * 数一阶差分的符号反转次数。
- *
- * 正常动作躯干单向倾斜（蹲下前倾、站起回正），换向少。
- * 摇晃时左右来回摆，符号频繁反转。
- */
-function countFlips(values: number[]): number {
-  if (values.length < 3) {
-    return 0;
-  }
-  let flips = 0;
-  let prevSign = 0;
-  for (let i = 1; i < values.length; i += 1) {
-    const d = values[i] - values[i - 1];
-    // 小于 0.5° 的变化视为噪声，否则关键点抖动会被当成换向
-    if (Math.abs(d) < FLIP_THRESHOLD_DEG) {
-      continue;
-    }
-    const sign = d > 0 ? 1 : -1;
-    if (prevSign !== 0 && sign !== prevSign) {
-      flips += 1;
-    }
-    prevSign = sign;
-  }
-  return flips;
 }

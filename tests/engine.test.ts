@@ -18,6 +18,7 @@ import { ConfidenceGate } from '../src/engine/confidenceGate';
 import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { SwayMonitor } from '../src/engine/swayMonitor';
+import { ShrugMonitor } from '../src/engine/shrugMonitor';
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
@@ -2212,64 +2213,12 @@ test('侧平举不再有 lowering-control 角度规则', () => {
  *       所以新增 SwayMonitor，用躯干左右倾斜角的换向频率判断。
  */
 
-test('耸肩：耳肩距变小时必须报出来', () => {
-  setVideoAspectRatio(1);
-  const ex = getExercise('db-curl')!;
-  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
-  // 耳肩距 0.05 → vDist = 5，低于弯举阈值 10，应报耸肩
-  const pose = (earDist: number): Landmark[] => {
-    const lm = curlPose(90);
-    lm[LM.LEFT_EAR] = { x: 0.45, y: 0.4 - earDist, z: 0, visibility: 1 };
-    lm[LM.RIGHT_EAR] = { x: 0.55, y: 0.4 - earDist, z: 0, visibility: 1 };
-    return lm;
-  };
-  let reported = false;
-  let t = 0;
-  for (let i = 0; i < 10; i += 1) {
-    const v = eng.evaluate(pose(0.05), 'moving', (t += 60));
-    if (v.some((x) => x.ruleId === 'shrug')) reported = true;
-  }
-  assertEqual(reported, true, '耸肩时应该报出来');
-});
-
-test('耸肩：耳肩距正常时不报', () => {
-  setVideoAspectRatio(1);
-  const ex = getExercise('db-curl')!;
-  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
-  let t = 0;
-  let reported = false;
-  for (let i = 0; i < 10; i += 1) {
-    const v = eng.evaluate(curlPose(90), 'moving', (t += 60));
-    if (v.some((x) => x.ruleId === 'shrug')) reported = true;
-  }
-  assertEqual(reported, false, '耳肩距正常（vDist 11.5）不该报耸肩');
-});
-
-test('耸肩：五个动作的阈值都落在真人实测范围内', () => {
+test('摇晃：正常动作（摆幅大但慢）不误报', () => {
   /*
-   * 真人实测耳肩距中位（vDist）：
-   *   下拉 9.1 / 侧平举 13.1 / 弯举 11.5 / 卧推 12.2 / 深蹲 9.0
-   * 阈值必须小于中位，否则永不触发；又不能太小，否则正常动作误报。
+   * 关键设计：正常动作也可能有大摆幅（深蹲前倾），
+   * 但角速度低。必须两个条件同时满足才算摇晃。
    */
-  const expected: Record<string, { id: string; mid: number }> = {
-    'wide-pulldown': { id: 'shoulder-shrug', mid: 9.1 },
-    'db-lateral-raise': { id: 'shrug', mid: 13.1 },
-    'db-curl': { id: 'shrug', mid: 11.5 },
-    benchpress: { id: 'scapula-shrug', mid: 12.2 },
-  };
-  for (const [exId, info] of Object.entries(expected)) {
-    const ex = getExercise(exId)!;
-    const r = ex.rules.find((x) => x.id === info.id);
-    assertEqual(r !== undefined, true, `${exId} 缺少 ${info.id}`);
-    const lo = r!.targetRange[0];
-    assertEqual(lo < info.mid, true, `${exId} 阈值 ${lo} 必须小于实测中位 ${info.mid}，否则永不触发`);
-    assertEqual(lo > 4, true, `${exId} 阈值 ${lo} 太小，正常动作会误报`);
-  }
-});
-
-test('摇晃：正常动作不误报', () => {
   const m = new SwayMonitor();
-  // 构造正常动作：躯干缓慢单向倾斜（模拟深蹲）
   const lm = (tiltDeg: number): Landmark[] => {
     const out: Landmark[] = Array.from({ length: 33 }, () => ({
       x: 0.5, y: 0.5, z: 0, visibility: 1,
@@ -2282,19 +2231,19 @@ test('摇晃：正常动作不误报', () => {
     return out;
   };
   let hits = 0;
-  // 从 0° 单调倾斜到 15°，再单调回 0°，重复 3 次
+  // 缓慢倾斜：0° → 15° → 0°，每帧只变 0.5°（角速度 0.5，低于门槛 1.5）
   for (let rep = 0; rep < 3; rep += 1) {
-    for (let a = 0; a <= 15; a += 1) {
+    for (let a = 0; a <= 15; a += 0.5) {
       if (m.push(lm(a))) hits += 1;
     }
-    for (let a = 15; a >= 0; a -= 1) {
+    for (let a = 15; a >= 0; a -= 0.5) {
       if (m.push(lm(a))) hits += 1;
     }
   }
-  assertEqual(hits, 0, `正常动作不该判摇晃，实际触发 ${hits} 次`);
+  assertEqual(hits, 0, `缓慢大摆幅不该判摇晃，实际 ${hits} 次`);
 });
 
-test('摇晃：左右来回摆必须报出来', () => {
+test('摇晃：快速来回摆必须报出来', () => {
   const m = new SwayMonitor();
   const lm = (tiltDeg: number): Landmark[] => {
     const out: Landmark[] = Array.from({ length: 33 }, () => ({
@@ -2308,21 +2257,26 @@ test('摇晃：左右来回摆必须报出来', () => {
     return out;
   };
   let hits = 0;
-  let firstMsg = '';
-  // 每帧左右交替摆 ±9°，这是典型的摇晃
+  let first: { amplitude: number; angularVelocity: number } | null = null;
+  // 快速摆动 ±9°，每帧变化约 4.7°
   for (let i = 0; i < 60; i += 1) {
-    const tilt = Math.sin(i * 0.9) * 9;
-    const v = m.push(lm(tilt));
+    const v = m.push(lm(Math.sin(i * 0.9) * 9));
     if (v) {
       hits += 1;
-      if (!firstMsg) firstMsg = v.message;
+      if (!first) first = { amplitude: v.amplitude, angularVelocity: v.angularVelocity };
     }
   }
-  assertEqual(hits > 0, true, '左右来回摆应该判为摇晃');
-  assertEqual(firstMsg.includes('晃'), true, `提示语应提到晃，实际：${firstMsg}`);
+  assertEqual(hits > 0, true, '快速来回摆应该判为摇晃');
+  assertEqual(first !== null, true, '应有首次触发记录');
+  assertEqual(first!.amplitude >= 10, true, `摆幅应 ≥10°，实际 ${first!.amplitude.toFixed(1)}`);
+  assertEqual(
+    first!.angularVelocity >= 1.5,
+    true,
+    `角速度应 ≥1.5°/帧，实际 ${first!.angularVelocity.toFixed(2)}`,
+  );
 });
 
-test('摇晃：只提醒一次，不刷屏', () => {
+test('摇晃：只提醒一次，reset 后可再次提醒', () => {
   const m = new SwayMonitor();
   const lm = (tiltDeg: number): Landmark[] => {
     const out: Landmark[] = Array.from({ length: 33 }, () => ({
@@ -2340,30 +2294,89 @@ test('摇晃：只提醒一次，不刷屏', () => {
     if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
   }
   assertEqual(hits, 1, `只该提醒一次，实际 ${hits} 次`);
-});
-
-test('摇晃：reset 后可以再次提醒', () => {
-  const m = new SwayMonitor();
-  const lm = (tiltDeg: number): Landmark[] => {
-    const out: Landmark[] = Array.from({ length: 33 }, () => ({
-      x: 0.5, y: 0.5, z: 0, visibility: 1,
-    }));
-    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
-    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
-    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
-    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
-    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
-    return out;
-  };
-  let hits = 0;
-  for (let i = 0; i < 60; i += 1) {
-    if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
-  }
   m.reset();
   for (let i = 0; i < 60; i += 1) {
     if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
   }
   assertEqual(hits, 2, `reset 后应能再次提醒，实际 ${hits} 次`);
+});
+
+/* ---------------- 耸肩 ---------------- */
+
+/** 构造耸肩姿势：earDrop > 0 表示耳朝肩下移（耳肩距变小） */
+function shrugPose(earDistL: number, earDistR: number): Landmark[] {
+  const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+    x: 0.5, y: 0.5, z: 0, visibility: 1,
+  }));
+  lm[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+  lm[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+  lm[23] = { x: 0.45, y: 0.6, z: 0, visibility: 1 };
+  lm[24] = { x: 0.55, y: 0.6, z: 0, visibility: 1 };
+  lm[7] = { x: 0.45, y: 0.4 - earDistL, z: 0, visibility: 1 };
+  lm[8] = { x: 0.55, y: 0.4 - earDistR, z: 0, visibility: 1 };
+  return lm;
+}
+
+test('耸肩：耳肩距持续变小时报出来', () => {
+  const m = new ShrugMonitor();
+  // 前 60 帧正常（耳肩距 0.12），之后持续耸肩（0.05）
+  for (let i = 0; i < 60; i += 1) {
+    m.push(shrugPose(0.12, 0.12));
+  }
+  let hit: { side: string; message: string } | null = null;
+  for (let i = 0; i < 40; i += 1) {
+    const v = m.push(shrugPose(0.05, 0.05));
+    if (v && !hit) hit = v;
+  }
+  assertEqual(hit !== null, true, '持续耸肩应该报出来');
+  assertEqual(hit!.side === 'both', true, `两侧都耸应判 both，实际 ${hit!.side}`);
+  assertEqual(hit!.message.includes('耸'), true, '提示语应提到耸肩');
+});
+
+test('耸肩：单侧耸应指出是哪一侧', () => {
+  const m = new ShrugMonitor();
+  for (let i = 0; i < 60; i += 1) {
+    m.push(shrugPose(0.12, 0.12));
+  }
+  let hit: { side: string; message: string } | null = null;
+  for (let i = 0; i < 40; i += 1) {
+    // 只有左肩耸
+    const v = m.push(shrugPose(0.05, 0.12));
+    if (v && !hit) hit = v;
+  }
+  assertEqual(hit !== null, true, '单侧耸肩应该报出来');
+  assertEqual(hit!.side === 'left', true, `应判 left，实际 ${hit!.side}`);
+  assertEqual(hit!.message.includes('左'), true, '提示语应指出左侧');
+});
+
+test('耸肩：耳肩距稳定时不报', () => {
+  const m = new ShrugMonitor();
+  let hits = 0;
+  for (let i = 0; i < 200; i += 1) {
+    if (m.push(shrugPose(0.12, 0.12))) hits += 1;
+  }
+  assertEqual(hits, 0, `耳肩距稳定不该报耸肩，实际 ${hits} 次`);
+});
+
+test('耸肩：短暂波动不报，只有持续才报', () => {
+  /*
+   * 这是区分「真耸肩」和「自然波动」的关键。
+   * 实测真人正常动作耳肩距自然波动 3-7 个单位，
+   * 与真耸肩幅度重叠，只能靠持续时间区分。
+   */
+  const m = new ShrugMonitor();
+  for (let i = 0; i < 60; i += 1) {
+    m.push(shrugPose(0.12, 0.12));
+  }
+  // 只耸 5 帧就恢复（模拟自然波动）
+  let hits = 0;
+  for (let i = 0; i < 5; i += 1) {
+    if (m.push(shrugPose(0.05, 0.05))) hits += 1;
+  }
+  for (let i = 0; i < 30; i += 1) {
+    if (m.push(shrugPose(0.12, 0.12))) hits += 1;
+  }
+  assertEqual(hits, 0, `短暂波动（5帧）不该报耸肩，实际 ${hits} 次`);
 });
 
 /* ------------------------------------------------------------------ */
