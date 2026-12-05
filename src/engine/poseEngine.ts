@@ -30,6 +30,7 @@ import { RepCounter } from './repCounter';
 import { RuleEngine } from './ruleEngine';
 import { inferTempoConfig, TempoMonitor } from './tempoMonitor';
 import { inferShapeConfig, pickDominantTriple, ShapeMonitor } from './shapeMonitor';
+import { SwayMonitor } from './swayMonitor';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
 
@@ -47,6 +48,13 @@ export class PoseEngine {
   private coaching: CoachingManager;
   private tempo: TempoMonitor | null = null;
   private shape: ShapeMonitor | null = null;
+  /**
+   * 摇晃检测。与 ShapeMonitor 分工不同：
+   * ShapeMonitor 看主导关节的运动曲线抖不抖，
+   * SwayMonitor 看躯干有没有左右来回晃 —— 后者不在任何三点夹角里体现，
+   * 所以必须单独一个监控器。
+   */
+  private readonly sway = new SwayMonitor();
   /** 形态监控用的主导关节三点，初始化时从规则推断 */
   private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
@@ -174,6 +182,7 @@ export class PoseEngine {
     this.coaching.reset();
     this.tempo?.reset();
     this.shape?.reset();
+    this.sway.reset();
     this.ruleEngine?.resetDirection();
   }
 
@@ -402,6 +411,16 @@ export class PoseEngine {
       if (shapeVerdict) {
         this.feedback.speak(shapeVerdict.message, now);
       }
+    }
+
+    /*
+     * 摇晃检测：只看躯干左右倾斜角的换向频率。
+     * 实测正常动作 30 帧内最多 6 次换向，摇晃时 8 次以上。
+     * 门槛 8，每次训练只提醒一次。
+     */
+    const swayVerdict = this.sway.push(landmarks);
+    if (swayVerdict) {
+      this.feedback.speak(swayVerdict.message, now);
     }
 
     const state: RepCounterState = this.repCounter.update(landmarks, now);

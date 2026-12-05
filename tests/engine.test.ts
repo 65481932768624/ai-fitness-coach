@@ -17,6 +17,7 @@ import { calcAngle, calcJointAngle, calcVerticalAngle, calcHorizontalDistance, s
 import { ConfidenceGate } from '../src/engine/confidenceGate';
 import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
+import { SwayMonitor } from '../src/engine/swayMonitor';
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
@@ -1746,12 +1747,14 @@ function curlPose(elbowDeg: number): Landmark[] {
     lm[i] = { x, y, z: 0, visibility: 1 };
   };
   set(LM.LEFT_SHOULDER, sx, sy);
-  set(LM.LEFT_EAR, sx, 0.33);
+  // 耳肩距 0.115 = vDist 11.5，对齐真人弯举实测中位（SVID_121252, p50=11.5）
+  // 原来写 0.33 得到 vDist=7，正好卡在阈值上会误报耸肩
+  set(LM.LEFT_EAR, sx, sy - 0.115);
   set(LM.LEFT_HIP, sx, 0.60);
   set(LM.LEFT_KNEE, sx, 0.75);
   set(LM.LEFT_ANKLE, sx, 0.92);
   set(LM.RIGHT_SHOULDER, 0.55, sy);
-  set(LM.RIGHT_EAR, 0.55, 0.33);
+  set(LM.RIGHT_EAR, 0.55, sy - 0.115);
   set(LM.RIGHT_HIP, 0.55, 0.60);
   set(LM.RIGHT_KNEE, 0.55, 0.75);
   set(LM.RIGHT_ANKLE, 0.55, 0.92);
@@ -1944,7 +1947,9 @@ function jointPose(o: {
   lean?: number;
   earDist?: number;
 }): Landmark[] {
-  const { joint, deg, lean = 0, earDist = 0.08 } = o;
+  // 默认 0.13 = vDist 13，落在真人各动作的中位附近（9.0-13.1），
+  // 不会触发任何耸肩规则（阈值 7/10/11）
+  const { joint, deg, lean = 0, earDist = 0.13 } = o;
   const lm: Landmark[] = Array.from({ length: 33 }, () => ({
     x: 0.5, y: 0.5, z: 0, visibility: 1,
   }));
@@ -2050,10 +2055,11 @@ test('哑铃侧平举：标准一次动作无任何误报', () => {
       lm[i] = { x, y, z: 0, visibility: 1 };
     };
     set(LM.LEFT_SHOULDER, sx, sy);
-    set(LM.LEFT_EAR, sx, sy - 0.08);
+    // 耳肩距 0.131 = vDist 13.1，对齐真人侧平举实测中位
+    set(LM.LEFT_EAR, sx, sy - 0.131);
     set(LM.LEFT_HIP, sx, sy + 0.2);
     set(LM.RIGHT_SHOULDER, 0.55, sy);
-    set(LM.RIGHT_EAR, 0.55, sy - 0.08);
+    set(LM.RIGHT_EAR, 0.55, sy - 0.131);
     set(LM.RIGHT_HIP, 0.55, sy + 0.2);
     set(LM.LEFT_KNEE, sx, 0.75);
     set(LM.LEFT_ANKLE, sx, 0.92);
@@ -2101,10 +2107,11 @@ test('杠铃卧推：标准一次动作无任何误报', () => {
       lm[i] = { x, y, z: 0, visibility: 1 };
     };
     set(LM.LEFT_SHOULDER, sx, sy);
-    set(LM.LEFT_EAR, sx, sy - 0.08);
+    // 耳肩距 0.122 = vDist 12.2，对齐真人卧推实测中位
+    set(LM.LEFT_EAR, sx, sy - 0.122);
     set(LM.LEFT_HIP, sx, sy + 0.2);
     set(LM.RIGHT_SHOULDER, 0.55, sy);
-    set(LM.RIGHT_EAR, 0.55, sy - 0.08);
+    set(LM.RIGHT_EAR, 0.55, sy - 0.122);
     set(LM.RIGHT_HIP, 0.55, sy + 0.2);
     set(LM.LEFT_KNEE, sx, 0.75);
     set(LM.LEFT_ANKLE, sx, 0.92);
@@ -2188,6 +2195,175 @@ test('侧平举不再有 lowering-control 角度规则', () => {
   const ex = getExercise('db-lateral-raise')!;
   const r = ex.rules.find((x) => x.id === 'lowering-control');
   assertEqual(r, undefined, 'lowering-control 已删除，下落控制交给 TempoMonitor');
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.20 耸肩与摇晃检测                                                */
+/* ------------------------------------------------------------------ */
+/*
+ * 这两类问题之前完全测不出来，原因各不相同：
+ *
+ * 耸肩：阈值写的是 vDist [4,100]，但真人耳肩距最小也有 5.7，
+ *       永远不会小于 4，所以规则一次都没触发过。
+ *       现在按各动作实测中位重新标定（7 / 10 / 11）。
+ *
+ * 摇晃：vAngle 单点阈值测不出来（正常动作躯干倾角本身就在 0-16°）；
+ *       ShapeMonitor 只看主导关节的曲线，躯干不在它的视野里。
+ *       所以新增 SwayMonitor，用躯干左右倾斜角的换向频率判断。
+ */
+
+test('耸肩：耳肩距变小时必须报出来', () => {
+  setVideoAspectRatio(1);
+  const ex = getExercise('db-curl')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  // 耳肩距 0.05 → vDist = 5，低于弯举阈值 10，应报耸肩
+  const pose = (earDist: number): Landmark[] => {
+    const lm = curlPose(90);
+    lm[LM.LEFT_EAR] = { x: 0.45, y: 0.4 - earDist, z: 0, visibility: 1 };
+    lm[LM.RIGHT_EAR] = { x: 0.55, y: 0.4 - earDist, z: 0, visibility: 1 };
+    return lm;
+  };
+  let reported = false;
+  let t = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const v = eng.evaluate(pose(0.05), 'moving', (t += 60));
+    if (v.some((x) => x.ruleId === 'shrug')) reported = true;
+  }
+  assertEqual(reported, true, '耸肩时应该报出来');
+});
+
+test('耸肩：耳肩距正常时不报', () => {
+  setVideoAspectRatio(1);
+  const ex = getExercise('db-curl')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  let t = 0;
+  let reported = false;
+  for (let i = 0; i < 10; i += 1) {
+    const v = eng.evaluate(curlPose(90), 'moving', (t += 60));
+    if (v.some((x) => x.ruleId === 'shrug')) reported = true;
+  }
+  assertEqual(reported, false, '耳肩距正常（vDist 11.5）不该报耸肩');
+});
+
+test('耸肩：五个动作的阈值都落在真人实测范围内', () => {
+  /*
+   * 真人实测耳肩距中位（vDist）：
+   *   下拉 9.1 / 侧平举 13.1 / 弯举 11.5 / 卧推 12.2 / 深蹲 9.0
+   * 阈值必须小于中位，否则永不触发；又不能太小，否则正常动作误报。
+   */
+  const expected: Record<string, { id: string; mid: number }> = {
+    'wide-pulldown': { id: 'shoulder-shrug', mid: 9.1 },
+    'db-lateral-raise': { id: 'shrug', mid: 13.1 },
+    'db-curl': { id: 'shrug', mid: 11.5 },
+    benchpress: { id: 'scapula-shrug', mid: 12.2 },
+  };
+  for (const [exId, info] of Object.entries(expected)) {
+    const ex = getExercise(exId)!;
+    const r = ex.rules.find((x) => x.id === info.id);
+    assertEqual(r !== undefined, true, `${exId} 缺少 ${info.id}`);
+    const lo = r!.targetRange[0];
+    assertEqual(lo < info.mid, true, `${exId} 阈值 ${lo} 必须小于实测中位 ${info.mid}，否则永不触发`);
+    assertEqual(lo > 4, true, `${exId} 阈值 ${lo} 太小，正常动作会误报`);
+  }
+});
+
+test('摇晃：正常动作不误报', () => {
+  const m = new SwayMonitor();
+  // 构造正常动作：躯干缓慢单向倾斜（模拟深蹲）
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let hits = 0;
+  // 从 0° 单调倾斜到 15°，再单调回 0°，重复 3 次
+  for (let rep = 0; rep < 3; rep += 1) {
+    for (let a = 0; a <= 15; a += 1) {
+      if (m.push(lm(a))) hits += 1;
+    }
+    for (let a = 15; a >= 0; a -= 1) {
+      if (m.push(lm(a))) hits += 1;
+    }
+  }
+  assertEqual(hits, 0, `正常动作不该判摇晃，实际触发 ${hits} 次`);
+});
+
+test('摇晃：左右来回摆必须报出来', () => {
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let hits = 0;
+  let firstMsg = '';
+  // 每帧左右交替摆 ±9°，这是典型的摇晃
+  for (let i = 0; i < 60; i += 1) {
+    const tilt = Math.sin(i * 0.9) * 9;
+    const v = m.push(lm(tilt));
+    if (v) {
+      hits += 1;
+      if (!firstMsg) firstMsg = v.message;
+    }
+  }
+  assertEqual(hits > 0, true, '左右来回摆应该判为摇晃');
+  assertEqual(firstMsg.includes('晃'), true, `提示语应提到晃，实际：${firstMsg}`);
+});
+
+test('摇晃：只提醒一次，不刷屏', () => {
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let hits = 0;
+  for (let i = 0; i < 200; i += 1) {
+    if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
+  }
+  assertEqual(hits, 1, `只该提醒一次，实际 ${hits} 次`);
+});
+
+test('摇晃：reset 后可以再次提醒', () => {
+  const m = new SwayMonitor();
+  const lm = (tiltDeg: number): Landmark[] => {
+    const out: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const dx = Math.tan((tiltDeg * Math.PI) / 180) * 0.2;
+    out[11] = { x: 0.45, y: 0.4, z: 0, visibility: 1 };
+    out[12] = { x: 0.55, y: 0.4, z: 0, visibility: 1 };
+    out[23] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    out[24] = { x: 0.5 + dx, y: 0.6, z: 0, visibility: 1 };
+    return out;
+  };
+  let hits = 0;
+  for (let i = 0; i < 60; i += 1) {
+    if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
+  }
+  m.reset();
+  for (let i = 0; i < 60; i += 1) {
+    if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
+  }
+  assertEqual(hits, 2, `reset 后应能再次提醒，实际 ${hits} 次`);
 });
 
 /* ------------------------------------------------------------------ */
