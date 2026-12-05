@@ -2258,8 +2258,8 @@ test('摇晃：快速来回摆必须报出来', () => {
   };
   let hits = 0;
   let first: { amplitude: number; angularVelocity: number } | null = null;
-  // 快速摆动 ±9°，每帧变化约 4.7°
-  for (let i = 0; i < 60; i += 1) {
+  // 需要先跑够 60 帧建立直立基线，之后才可能判定
+  for (let i = 0; i < 140; i += 1) {
     const v = m.push(lm(Math.sin(i * 0.9) * 9));
     if (v) {
       hits += 1;
@@ -2290,12 +2290,13 @@ test('摇晃：只提醒一次，reset 后可再次提醒', () => {
     return out;
   };
   let hits = 0;
-  for (let i = 0; i < 200; i += 1) {
+  for (let i = 0; i < 240; i += 1) {
     if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
   }
   assertEqual(hits, 1, `只该提醒一次，实际 ${hits} 次`);
   m.reset();
-  for (let i = 0; i < 60; i += 1) {
+  // reset 后要重新建立基线（60帧）才能判定
+  for (let i = 0; i < 140; i += 1) {
     if (m.push(lm(Math.sin(i * 0.9) * 9))) hits += 1;
   }
   assertEqual(hits, 2, `reset 后应能再次提醒，实际 ${hits} 次`);

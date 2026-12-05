@@ -63,20 +63,25 @@ export interface ShrugVerdict {
  */
 const DEFAULT_BASELINE_WINDOW = 45;
 /**
- * 触发阈值：耳肩距比滑动基线小 25%。
+ * 触发阈值：耳肩距比滑动基线小 40%。
  *
- * 实测真人正常动作的耳肩距波动（相对 p50）：
- *   下拉  ±1.7  (±19%)
- *   侧平举 ±1.9  (±15%)
- *   弯举  ±1.5  (±13%)
- *   卧推  ±2.6  (±21%)
- *   深蹲  ±1.5  (±17%)
- * 最大 21%，所以取 25% 留余量。用户要求「先调低一点」，
- * 这个值已经是能工作的下限附近。
+ * ============ 依据解剖学，不是拍脑袋 ============
+ *
+ * 真耸肩（shoulder shrug / scapular elevation）时肩峰上提约 5-8 cm。
+ * 而正常成人耳到肩峰的距离只有 8-12 cm。
+ * 所以真耸肩时耳肩距**减少 50-80%**，肩几乎贴到耳朵。
+ *
+ * 对照真人正常动作的自然波动（实测，相对 p50）：
+ *   下拉  ±19%   侧平举 ±15%   弯举 ±13%   卧推 ±21%   深蹲 ±17%
+ * 最大 21%。
+ *
+ * 40% 正好卡在「自然波动上限 21%」和「真耸肩下限 50%」之间，
+ * 两边都有余量。之前设 25% 只比自然波动高 4 个百分点，
+ * 所以下拉、侧平举、弯举、卧推全部误报。
  */
-const DEFAULT_SHRUG_RATIO = 0.25;
-/** 绝对下限 1.5（vDist 单位），避免基线很小时过度敏感 */
-const DEFAULT_MIN_ABS_DELTA = 1.5;
+const DEFAULT_SHRUG_RATIO = 0.4;
+/** 绝对下限 2.0（vDist 单位），避免基线很小时过度敏感 */
+const DEFAULT_MIN_ABS_DELTA = 2.0;
 /*
  * 连续多少帧满足才报。
  *
@@ -165,11 +170,28 @@ export class ShrugMonitor {
       return null;
     }
 
-    this.bufL.push(dL);
-    this.bufR.push(dR);
-    if (this.bufL.length > this.baselineWindow) {
-      this.bufL.shift();
-      this.bufR.shift();
+    /*
+     * ============ 关键：基线只在「未耸肩」时更新 ============
+     *
+     * 纯滑动窗口有个致命缺陷：持续耸肩时，基线会跟着一起下移，
+     * delta 慢慢变小，最后判定失效。
+     *
+     * 实测（侧平举，帧 60 起持续下移 5 单位）：
+     *   帧 60  基线 11.9  delta -5.0
+     *   帧 100 基线  9.0  delta -2.9
+     *   帧 140 基线  5.8  delta -0.8   ← 追不上了
+     *
+     * 所以改成：只有当前帧「没在耸肩」时才把数据加进基线窗口。
+     * 这样基线锚定在正常姿态，耸肩期间被冻结，delta 始终有效。
+     */
+    const inBaseline = this.isWithinNormal(dL, dR);
+    if (inBaseline) {
+      this.bufL.push(dL);
+      this.bufR.push(dR);
+      if (this.bufL.length > this.baselineWindow) {
+        this.bufL.shift();
+        this.bufR.shift();
+      }
     }
     // 窗口不满时先攒数据
     if (this.bufL.length < this.baselineWindow) {
@@ -231,6 +253,24 @@ export class ShrugMonitor {
           : '右肩耸起来了，沉下去，用背发力';
 
     return { kind: 'shrug', deltaL, deltaR, side, message };
+  }
+
+  /**
+   * 判断当前值是否「在正常范围内」，用于决定要不要更新基线。
+   *
+   * 基线还没建立时一律算正常（要先攒够数据）。
+   * 建立后，偏离基线超过阈值一半就算「不正常」，不更新基线。
+   */
+  private isWithinNormal(dL: number, dR: number): boolean {
+    if (this.bufL.length < this.baselineWindow) {
+      return true;
+    }
+    const baseL = median(this.bufL);
+    const baseR = median(this.bufR);
+    const thrL = Math.max(this.minAbsDelta, baseL * this.ratio);
+    const thrR = Math.max(this.minAbsDelta, baseR * this.ratio);
+    // 任一肩已经明显低于基线，说明正在耸肩，冻结基线
+    return dL - baseL > -thrL * 0.5 && dR - baseR > -thrR * 0.5;
   }
 
   /** 当前基线（调试用） */

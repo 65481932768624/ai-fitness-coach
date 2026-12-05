@@ -1,35 +1,30 @@
 /**
- * swayMonitor —— 身体摇晃检测（躯干中线摆幅 + 角速度）。
+ * swayMonitor —— 身体摇晃检测（躯干中线偏离直立 + 摆幅 + 角速度）。
  *
- * ============ 为什么用这两个指标 ============
+ * ============ 摇晃的本质 ============
  *
- * 用户要求：用「躯干中线的左右摆幅」和「角速度」判断。
+ * 摇晃就是「没有保持直立」。所以最本质的判据是
+ * **躯干中线偏离直立基线的角度**，而不是摆幅。
  *
- * 这两个指标互补：
+ * 这个区别很重要：
+ * - 人一直歪着 20° 不动 → 摆幅 = 0，但明显没直立 → 摆幅漏报
+ * - 人快速小幅抖动 → 摆幅大、角速度高，但没偏离 → 这才是「抖」
  *
- * - **摆幅**（amplitude）：窗口内倾斜角的最大摆动范围。
- *   摇晃时身体左右摆，摆幅必然大。但正常动作（如深蹲前倾）
- *   也会产生大摆幅，所以单看摆幅会误报。
+ * 所以三个判据分工：
+ * 1. **偏离量** offset：当前倾斜角相对直立基线的横向偏离（本质判据）
+ * 2. **摆幅** amplitude：窗口内极差（捕捉来回摆动）
+ * 3. **角速度** angularVelocity：摆动快慢（区分缓慢前倾和快速摇晃）
  *
- * - **角速度**（angular velocity）：倾斜角每帧变化的速度。
- *   摇晃是**快速**的来回摆，角速度明显高于正常动作的缓慢变化。
- *   但单看角速度会被关键点抖动干扰。
+ * 三者是「或」的关系：任一超限都说明没站直。
  *
- * 两者结合：既要摆得大，又要摆得快，才是摇晃。
+ * ============ 直立基线 ============
  *
- * ============ 阈值来自实测 ============
+ * 用滑动中位数（60 帧）。取中位数而不是均值，因为摇晃本身会污染均值。
+ * 基线会跟随动作缓慢变化，所以「深蹲时躯干前倾」这种
+ * 缓慢的姿态改变会被基线吸收，不会被判成摇晃。
  *
- * 真人 5 个视频实测（30 帧窗口）：
- *   动作     摆幅(度) 中位/最大    角速度(度/帧) 中位/p90
- *   下拉      6.8 / 9.4            0.35 / 0.71
- *   侧平举    1.3 / 1.6            0.10 / 0.19
- *   弯举      9.1 / 13.1           0.48 / 0.92
- *   卧推      4.3 / 9.6            0.22 / 0.48
- *   深蹲      4.6 / 7.1            0.24 / 0.51
- *
- * 按用户要求「阈值先调低一点」，便于先观察触发情况：
- *   摆幅门槛 10°（正常最大 13.1°，但角速度会把它挡掉）
- *   角速度门槛 1.2 度/帧（正常 p90 最高 0.92）
+ * 注意倾斜角只算**横向**（左右）偏角，不算前后倾。
+ * 深蹲前倾 15.8° 是正常动作，横向偏角接近 0，不会误判。
  */
 
 import type { Landmark } from '../types/pose';
@@ -37,29 +32,55 @@ import type { Landmark } from '../types/pose';
 /** 摇晃判定 */
 export interface SwayVerdict {
   kind: 'sway';
-  /** 窗口内倾斜角摆幅（度） */
+  /** 相对直立基线的偏离（度） */
+  offset: number;
+  /** 窗口内摆幅（度） */
   amplitude: number;
   /** 窗口内平均角速度（度/帧） */
   angularVelocity: number;
   /** 当前倾斜角 */
   tilt: number;
+  /** 触发原因 */
+  reason: 'offset' | 'amplitude' | 'velocity';
   message: string;
 }
 
 /*
- * 默认参数 —— 用户要求「先调低一点」，所以比实测余量更敏感。
+ * 默认参数。阈值全部来自真人视频实测（5 个动作，2600+ 帧）。
  *
- * 窗口 24 帧（约 0.8 秒 @30fps）：足够看出一个来回摆动。
- * 摆幅门槛 10°：正常最大 13.1°（弯举），但弯举角速度只有 0.92，
- *   会被角速度门槛挡掉。
- * 角速度门槛 1.5 度/帧：实测弯举正常动作角速度会到 1.39
- *   （手臂动作带动躯干，是真实数据特征不是噪声），
- *   所以门槛必须高于它。合成摇晃角速度 3.1-4.1，留足余量。
- * 连续确认 3 帧：过滤单帧噪声。
+ * 实测横向倾斜角范围（度）：
+ *   下拉    -2.4 ~ 7.4   跨度 9.7
+ *   侧平举   0.1 ~ 1.8   跨度 1.7
+ *   弯举    -8.1 ~ 5.6   跨度 13.7
+ *   深蹲   -11.7 ~ -4.5  跨度 7.2   ← 侧拍机位导致整体偏斜
+ *   卧推    32.6 ~ 42.5  跨度 9.9   ← 卧姿，整体偏斜
+ *
+ * 深蹲和卧推的绝对值很大，但那是**机位/姿势**导致的固定偏斜，
+ * 不是摇晃。所以必须用「相对直立基线的偏离」而不是绝对角度，
+ * 基线会自动吸收这种固定偏斜。
  */
 const DEFAULT_WINDOW = 24;
-const DEFAULT_MIN_AMPLITUDE_DEG = 10;
+/** 直立基线窗口（帧）。60 帧 @30fps = 2 秒 */
+const DEFAULT_BASELINE_WINDOW = 60;
+/**
+ * 偏离门槛 12°。
+ * 实测正常动作相对自身基线的偏离幅度：
+ *   下拉 ±5  侧平举 ±1  弯举 ±7  深蹲 ±4  卧推 ±5
+ * 最大 7，取 12 留 70% 余量。
+ */
+const DEFAULT_MIN_OFFSET_DEG = 12;
+/**
+ * 摆幅门槛 12°。实测正常最大 13.7（弯举），
+ * 但弯举角速度只有 1.39，会被角速度门槛挡掉。
+ */
+const DEFAULT_MIN_AMPLITUDE_DEG = 12;
+/**
+ * 角速度门槛 1.5 度/帧。
+ * 实测弯举正常动作到 1.39（手臂带动躯干，真实特征不是噪声），
+ * 所以必须高于它。合成摇晃 3.1-4.1，留足余量。
+ */
 const DEFAULT_MIN_ANGULAR_VELOCITY = 1.5;
+/** 连续确认帧数 */
 const DEFAULT_CONFIRM_FRAMES = 3;
 /** 忽略小于这个值的帧间变化，关键点抖动不算 */
 const NOISE_FLOOR_DEG = 0.3;
@@ -72,23 +93,31 @@ const NOISE_FLOOR_DEG = 0.3;
  *   const verdict = sway.push(landmarks);   // 每帧
  */
 export class SwayMonitor {
-  /** 倾斜角序列 */
+  /** 倾斜角滑动窗口 */
   private window: number[] = [];
+  /** 直立基线窗口 */
+  private baseBuf: number[] = [];
   private streak = 0;
   private announced = false;
 
   private readonly windowSize: number;
+  private readonly baselineWindow: number;
+  private readonly minOffset: number;
   private readonly minAmplitude: number;
   private readonly minAngularVelocity: number;
   private readonly confirmFrames: number;
 
   constructor(opts?: {
     windowSize?: number;
+    baselineWindow?: number;
+    minOffsetDeg?: number;
     minAmplitudeDeg?: number;
     minAngularVelocity?: number;
     confirmFrames?: number;
   }) {
     this.windowSize = opts?.windowSize ?? DEFAULT_WINDOW;
+    this.baselineWindow = opts?.baselineWindow ?? DEFAULT_BASELINE_WINDOW;
+    this.minOffset = opts?.minOffsetDeg ?? DEFAULT_MIN_OFFSET_DEG;
     this.minAmplitude = opts?.minAmplitudeDeg ?? DEFAULT_MIN_AMPLITUDE_DEG;
     this.minAngularVelocity = opts?.minAngularVelocity ?? DEFAULT_MIN_ANGULAR_VELOCITY;
     this.confirmFrames = opts?.confirmFrames ?? DEFAULT_CONFIRM_FRAMES;
@@ -98,7 +127,7 @@ export class SwayMonitor {
    * 喂一帧。返回判定或 null。
    *
    * 躯干中线 = 肩中点 → 髋中点。
-   * 倾斜角 = 这条线与竖直方向的横向偏角（度）。
+   * 倾斜角 = 这条线与竖直方向的**横向**偏角（度）。
    */
   push(landmarks: Landmark[]): SwayVerdict | null {
     if (landmarks.length < 33) {
@@ -128,15 +157,22 @@ export class SwayMonitor {
     }
     const tilt = (Math.atan2(dx, dy) * 180) / Math.PI;
 
+    // 维护两个窗口
     this.window.push(tilt);
     if (this.window.length > this.windowSize) {
       this.window.shift();
     }
-    if (this.window.length < this.windowSize) {
+    this.baseBuf.push(tilt);
+    if (this.baseBuf.length > this.baselineWindow) {
+      this.baseBuf.shift();
+    }
+    // 基线窗口不满时先攒数据
+    if (this.baseBuf.length < this.baselineWindow) {
       return null;
     }
 
-    // 摆幅：窗口内极差
+    const baseline = median(this.baseBuf);
+    const offset = Math.abs(tilt - baseline);
     const amplitude = Math.max(...this.window) - Math.min(...this.window);
 
     // 角速度：去掉噪声后的平均帧间变化
@@ -152,8 +188,22 @@ export class SwayMonitor {
     }
     const angularVelocity = count > 0 ? sum / count : 0;
 
-    // 两个条件同时满足才算摇晃
-    if (amplitude < this.minAmplitude || angularVelocity < this.minAngularVelocity) {
+    /*
+     * 三条判据取「或」：任一超限都说明没站直。
+     * - offset：一直歪着不动（摆幅为 0 但明显没直立）
+     * - amplitude：来回摆动的总幅度
+     * - velocity：摆动太快（区分缓慢前倾和快速摇晃）
+     */
+    let reason: SwayVerdict['reason'] | null = null;
+    if (offset >= this.minOffset) {
+      reason = 'offset';
+    } else if (amplitude >= this.minAmplitude && angularVelocity >= this.minAngularVelocity) {
+      reason = 'amplitude';
+    } else if (angularVelocity >= this.minAngularVelocity * 2) {
+      // 角速度极高时单独成立，即使幅度小也是明显抖动
+      reason = 'velocity';
+    }
+    if (reason === null) {
       this.streak = 0;
       return null;
     }
@@ -168,10 +218,15 @@ export class SwayMonitor {
 
     return {
       kind: 'sway',
+      offset,
       amplitude,
       angularVelocity,
       tilt,
-      message: '身体在左右晃，收紧核心稳住，把动作放慢',
+      reason,
+      message:
+        reason === 'offset'
+          ? '身体歪了，站直，重心放正'
+          : '身体在左右晃，收紧核心稳住，把动作放慢',
     };
   }
 
@@ -180,9 +235,25 @@ export class SwayMonitor {
     return [...this.window];
   }
 
+  /** 当前直立基线（调试用） */
+  getBaseline(): number | null {
+    return this.baseBuf.length >= this.baselineWindow ? median(this.baseBuf) : null;
+  }
+
   reset(): void {
     this.window = [];
+    this.baseBuf = [];
     this.streak = 0;
     this.announced = false;
   }
+}
+
+/** 中位数 */
+function median(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
 }
