@@ -1,1 +1,0 @@
-import{c as a}from"./index-E9ALxyxN.js";var t=a("Trash2",[["polyline",{points:"3 6 5 6 21 6",key:"c9uf7f"}],["path",{d:"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",key:"1tsvmg"}],["line",{x1:"10",y1:"11",x2:"10",y2:"17",key:"m9v7hp"}],["line",{x1:"14",y1:"11",x2:"14",y2:"17",key:"23cpt9"}]]);export{t as T};
