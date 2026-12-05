@@ -223,13 +223,32 @@ const SQUAT_RULES: JointRule[] = [
     id: 'knee-depth',
     label: '下蹲深度',
     triple: TRIPLES.LEFT_KNEE,
-    targetRange: [55, 110],
+    /*
+     * 区间依据（实测 SVID_20261204_120949_1，7 次）：
+     *   膝角 39.5–175.9，p10=44.8，p50=89.4
+     *   最低 39.5° 是「大腿明显低于平行」的深蹲
+     *
+     * 原来的 [55,110] 挂在 bottom 阶段 [60,100] 上，
+     * 区间完全包含阶段，永不越界 —— 是死规则，一次都没触发过。
+     *
+     * 现在取 [45, 115]：
+     * - 下限 45°：实测最深 39.5°，p10 44.8。低于 45° 才提示「蹲太深」，
+     *   正常深蹲（50-90°）不打扰。
+     * - 上限 115°：超过 115° 说明只蹲了浅浅一点。
+     *
+     * 生效阶段扩到 moving + bottom：
+     * 用户蹲到 100-115° 就起身（没蹲够），此时阶段是 moving 不是 bottom，
+     * 只挂 bottom 会漏报。这正是原来那条规则失效的另一半原因。
+     */
+    targetRange: [45, 115],
     messageLow: '蹲太深了，到大腿平行就够，再深腰椎吃力',
     messageHigh: '没蹲到位，再往下坐，让大腿接近平行',
     severity: 'error',
     weight: 35,
-    activePhases: ['bottom'],
+    activePhases: ['moving', 'bottom'],
     activeDirection: 'down',
+    // 下蹲途中不催，停住才提示（和弯举同一套逻辑）
+    requireStallMs: 400,
     tempo: { maxMs: 3000, message: '下蹲太快了，两到三秒控制着下' },
   },
   {
@@ -322,31 +341,51 @@ const LATERAL_RAISE_RULES: JointRule[] = [
      */
     activePhases: ['moving', 'bottom'],
     activeDirection: 'up',
+    /*
+     * 停留 400ms 才报：上举途中（40-70°）手臂一直在动，
+     * 此时报「没抬到肩高」是打断。停住不动才是真的没抬够。
+     * 实测上举耗时 610ms，中途不会触发。
+     */
+    requireStallMs: 400,
     tempo: { minMs: 500, message: '抬太快了，用大臂带动，慢慢举起来' },
   },
   {
     id: 'elbow-fixed',
     label: '肘部微屈',
     triple: TRIPLES.LEFT_ELBOW,
-    targetRange: [150, 178],
+    /*
+     * 区间依据（实测 SVID_20261204_121133，9 次）：
+     *   肘角 160.4–180.0，p10=163.4，p50=175.6，p90=179.3
+     *   23.9% 的帧超过 178°，52.6% 超过 175°
+     *
+     * 原来上限 178° 太严：真人示范有近四分之一的帧在 178° 以上，
+     * 会被误报「肘伸太直」。真实侧平举时肘本来就很接近伸直，
+     * 只要不完全锁死（180°）就算正常。
+     *
+     * 现在取 [150, 180]：
+     * - 下限 150°：低于 150° 说明肘弯太多（实测最低 160.4，留 10° 余量）
+     * - 上限 180°：完全不锁死才不报，实际等于「只在真的锁死时提醒」
+     */
+    targetRange: [150, 180],
     messageLow: '肘弯太多了，保持微屈固定住',
     messageHigh: '肘伸太直了，留一点角度别锁死',
     severity: 'warn',
     weight: 25,
   },
-  {
-    id: 'lowering-control',
-    label: '下落控制',
-    triple: TRIPLES.LEFT_ARM_TORSO,
-    targetRange: [80, 105],
-    messageLow: '放得太快了，离心要控制住，两秒放下来',
-    messageHigh: '还在往上抬',
-    severity: 'warn',
-    weight: 20,
-    activePhases: ['top'],
-    activeDirection: 'down',
-    tempo: { minMs: 450, message: '下落太快了，离心控制住，慢慢放' },
-  },
+  /*
+   * 原来这里有一条 lowering-control 规则，已删除。
+   *
+   * 为什么删：
+   * 它用「角度区间 [80,105]」去判断「下落速度」问题，逻辑不通。
+   * 挂的 top 阶段是 [0,40]（手臂放下时），而区间要求 80-105，
+   * 所以只要一进入放下阶段就必然越界，每一下都报「放得太快」，
+   * 不管实际速度如何。这是纯误报。
+   *
+   * 下落控制现在完全交给 TempoMonitor（见 poseEngine 的 tempo.record）：
+   * 它在每次动作结束时用真实耗时判断，与角度无关，这才是正确做法。
+   * 实测侧平举下落 388ms / 上举 610ms，下落比上举快 1.6 倍，
+   * TempoMonitor 用这个比例就能发现离心失控。
+   */
   {
     id: 'shrug',
     label: '耸肩',
@@ -396,26 +435,46 @@ const BENCHPRESS_RULES: JointRule[] = [
     id: 'bar-depth',
     label: '下放深度',
     triple: TRIPLES.LEFT_ELBOW,
-    targetRange: [45, 100],
+    /*
+     * 区间依据（实测 SVID_20261204_120426，3 次）：肘角 35.6–149.8
+     * 底端 35.6° 说明下放很深，顶端 149.8° 说明顶端保留微屈。
+     *
+     * 阶段扩到 lowering + bottom：
+     * 用户下放到 110° 就停（没到位）时，阶段是 lowering 不是 bottom，
+     * 只挂 bottom 会漏报 —— 这是原来的死区。
+     */
+    targetRange: [45, 105],
     messageLow: '下太深了，肩前侧吃不住，下胸就够',
     messageHigh: '没下到位，下放到下胸、大臂略低于水平',
     severity: 'error',
     weight: 35,
-    activePhases: ['bottom'],
+    activePhases: ['lowering', 'bottom'],
     activeDirection: 'down',
+    requireStallMs: 400,
     tempo: { minMs: 700, message: '下放太快了，两秒控制着下到胸口' },
   },
   {
     id: 'lockout',
     label: '推起幅度',
     triple: TRIPLES.LEFT_ELBOW,
+    /*
+     * 阶段扩到 lowering + top：
+     * 用户推到 125° 就停（没推直）时，阶段是 lowering 不是 top，
+     * 只挂 top 会漏报。
+     */
+    /*
+     * 上限取 165°：实测顶端 149.8°，说明规范动作顶端保留微屈，
+     * 不会到 180°。超过 165° 就是锁死肘关节，要提示。
+     * （之前设 170 太松，170° 锁死报不出来）
+     */
     targetRange: [135, 165],
     messageLow: '推得不够，手臂接近伸直再还原',
     messageHigh: '肘别完全打直，留一点微曲护关节',
     severity: 'warn',
     weight: 25,
-    activePhases: ['top'],
+    activePhases: ['lowering', 'top'],
     activeDirection: 'up',
+    requireStallMs: 400,
   },
   {
     id: 'shoulder-angle',

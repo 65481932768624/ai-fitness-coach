@@ -1629,20 +1629,42 @@ test('下落全程不报「没抬到与肩平行」', () => {
 });
 
 test('上举高度不够时必须报出来', () => {
+  /*
+   * arm-height 配了 requireStallMs=400，上举途中不打断。
+   * 所以要先举到 60° 再停住 400ms 以上，才会报。
+   */
   const ex = getExercise('db-lateral-raise');
   const gate = new ConfidenceGate();
   const eng = new RuleEngine(ex!, gate, 'left');
   let t = 0;
-  // 只举到 60° 就停，不够肩高
-  let reported = false;
   for (let a = 10; a <= 60; a += 6) {
-    const phase = a < 45 ? 'top' : 'moving';
-    const v = eng.evaluate(lateralPose(a), phase, (t += 33));
+    eng.evaluate(lateralPose(a), a < 45 ? 'top' : 'moving', (t += 33));
+  }
+  // 举到 60° 停住不动
+  let reported = false;
+  for (let i = 0; i < 20; i += 1) {
+    const v = eng.evaluate(lateralPose(60), 'moving', (t += 33));
     if (v.some((x) => x.ruleId === 'arm-height')) {
       reported = true;
     }
   }
-  assertEqual(reported, true, '举不够高时应该报出来');
+  assertEqual(reported, true, '举不够高且停住时应该报出来');
+});
+
+test('上举途中不打断（停留检测生效）', () => {
+  const ex = getExercise('db-lateral-raise');
+  const gate = new ConfidenceGate();
+  const eng = new RuleEngine(ex!, gate, 'left');
+  let t = 0;
+  const noisy: string[] = [];
+  for (let a = 10; a <= 92; a += 6) {
+    const phase = a < 45 ? 'top' : a < 80 ? 'moving' : 'bottom';
+    const v = eng.evaluate(lateralPose(a), phase, (t += 33));
+    for (const x of v) {
+      if (x.ruleId === 'arm-height') noisy.push(`${a}°`);
+    }
+  }
+  assertEqual(noisy.length, 0, `上举途中不该催，实际在 ${noisy.join(',')} 报了`);
 });
 
 test('resetDirection 清空方向状态', () => {
@@ -1681,7 +1703,9 @@ test('依赖动作幅度的规则必须有门控（防静止姿态误报）', ()
   const amplitudeRules: Record<string, string[]> = {
     'wide-pulldown': ['arms-extended', 'elbow-contraction'],
     'barbell-squat': ['knee-depth', 'hip-depth'],
-    'db-lateral-raise': ['arm-height', 'lowering-control'],
+    // lowering-control 已删除：它用角度区间判速度，逻辑不成立，
+    // 一进放下阶段就必然误报。下落控制交给 TempoMonitor。
+    'db-lateral-raise': ['arm-height'],
     benchpress: ['bar-depth', 'lockout'],
     'db-curl': ['curl-top', 'curl-bottom'],
   };
@@ -1900,6 +1924,270 @@ test('弯举的两条幅度规则都配了停留检测', () => {
     assertEqual(r !== undefined, true, `缺少规则 ${id}`);
     assertEqual((r!.requireStallMs ?? 0) > 0, true, `${id} 应配置 requireStallMs`);
   }
+});
+
+/* ------------------------------------------------------------------ */
+/* T2.19 五个精调动作的完整动作周期                                    */
+/* ------------------------------------------------------------------ */
+/*
+ * 逐个动作跑一次「标准动作」，全程不该有任何误报。
+ * 这是最基本的要求：动作做对了，系统不该出声。
+ *
+ * 之前这些动作存在大量死规则（区间被阶段包住）和误报
+ * （下落时喊举高、途中就催），逐个查出来的。
+ */
+
+/** 通用：三点夹角精确可控的姿势 */
+function jointPose(o: {
+  joint: 'elbow' | 'knee';
+  deg: number;
+  lean?: number;
+  earDist?: number;
+}): Landmark[] {
+  const { joint, deg, lean = 0, earDist = 0.08 } = o;
+  const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+    x: 0.5, y: 0.5, z: 0, visibility: 1,
+  }));
+  const sx = 0.45;
+  const sy = 0.40;
+  const len = 0.15;
+  const hx = sx + Math.tan((lean * Math.PI) / 180) * 0.2;
+  const set = (i: number, x: number, y: number): void => {
+    lm[i] = { x, y, z: 0, visibility: 1 };
+  };
+  set(LM.LEFT_SHOULDER, sx, sy);
+  set(LM.LEFT_EAR, sx, sy - earDist);
+  set(LM.LEFT_HIP, hx, sy + 0.2);
+  set(LM.RIGHT_SHOULDER, 0.55, sy);
+  set(LM.RIGHT_EAR, 0.55, sy - earDist);
+  set(LM.RIGHT_HIP, 0.55 + (hx - sx), sy + 0.2);
+  set(LM.LEFT_KNEE, hx, 0.75);
+  set(LM.LEFT_ANKLE, hx, 0.92);
+  set(LM.RIGHT_KNEE, 0.55, 0.75);
+  set(LM.RIGHT_ANKLE, 0.55, 0.92);
+
+  const mx = joint === 'elbow' ? sx : hx;
+  const my = joint === 'elbow' ? sy + len : sy + 0.2 + len;
+  if (joint === 'elbow') {
+    set(LM.LEFT_ELBOW, mx, my);
+    set(LM.RIGHT_ELBOW, 0.55, my);
+  } else {
+    set(LM.LEFT_KNEE, mx, my);
+    set(LM.RIGHT_KNEE, 0.55, my);
+  }
+  const r = (deg * Math.PI) / 180;
+  const ux = Math.sin(Math.PI - r);
+  const uy = Math.cos(Math.PI - r);
+  if (joint === 'elbow') {
+    set(LM.LEFT_WRIST, mx + ux * len, my + uy * len);
+    set(LM.RIGHT_WRIST, 0.55 - ux * len, my + uy * len);
+  } else {
+    set(LM.LEFT_ANKLE, mx + ux * len, my + uy * len);
+    set(LM.RIGHT_ANKLE, 0.55 - ux * len, my + uy * len);
+  }
+  return lm;
+}
+
+/** 跑一段动作序列，返回所有违规 */
+function runSequence(
+  exerciseId: string,
+  seq: number[],
+  joint: 'elbow' | 'knee',
+  phaseOf: (deg: number) => string,
+  lean = 0,
+): { ruleId: string; at: number }[] {
+  setVideoAspectRatio(1);
+  const ex = getExercise(exerciseId);
+  assertEqual(ex !== null, true, `${exerciseId} 应存在`);
+  const eng = new RuleEngine(ex!, new ConfidenceGate(), 'left');
+  const out: { ruleId: string; at: number }[] = [];
+  let t = 0;
+  for (const d of seq) {
+    const v = eng.evaluate(jointPose({ joint, deg: d, lean }), phaseOf(d) as never, (t += 60));
+    for (const x of v) out.push({ ruleId: x.ruleId, at: d });
+  }
+  return out;
+}
+
+test('宽距高位下拉：标准一次动作无任何误报', () => {
+  const bad = runSequence(
+    'wide-pulldown',
+    [168, 160, 150, 130, 110, 95, 80, 70, 65, 70, 80, 95, 110, 130, 150, 160, 168],
+    'elbow',
+    (d) => (d >= 150 ? 'top' : d >= 95 ? 'moving' : 'bottom'),
+    5,
+  );
+  assertEqual(bad.length, 0, `不该报错，实际：${bad.map((b) => `${b.at}°:${b.ruleId}`).join(',')}`);
+});
+
+test('杠铃深蹲：标准一次动作无任何误报', () => {
+  const bad = runSequence(
+    'barbell-squat',
+    [175, 160, 140, 120, 100, 85, 75, 65, 75, 85, 100, 120, 140, 160, 175],
+    'knee',
+    (d) => (d >= 160 ? 'top' : d >= 100 ? 'moving' : 'bottom'),
+    20,
+  ).filter((b) => b.ruleId === 'knee-depth');
+  assertEqual(bad.length, 0, `深度规则不该误报，实际：${bad.map((b) => `${b.at}°`).join(',')}`);
+});
+
+test('哑铃侧平举：标准一次动作无任何误报', () => {
+  /*
+   * 侧平举不能用 jointPose：它测的是「髋-肩-肘」大臂外展角，
+   * 同时肘要微屈。两个角度要一起控制，所以单独构造。
+   */
+  setVideoAspectRatio(1);
+  const ex = getExercise('db-lateral-raise')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  const pose = (abduct: number): Landmark[] => {
+    const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const sx = 0.45;
+    const sy = 0.4;
+    const len = 0.15;
+    const set = (i: number, x: number, y: number): void => {
+      lm[i] = { x, y, z: 0, visibility: 1 };
+    };
+    set(LM.LEFT_SHOULDER, sx, sy);
+    set(LM.LEFT_EAR, sx, sy - 0.08);
+    set(LM.LEFT_HIP, sx, sy + 0.2);
+    set(LM.RIGHT_SHOULDER, 0.55, sy);
+    set(LM.RIGHT_EAR, 0.55, sy - 0.08);
+    set(LM.RIGHT_HIP, 0.55, sy + 0.2);
+    set(LM.LEFT_KNEE, sx, 0.75);
+    set(LM.LEFT_ANKLE, sx, 0.92);
+    set(LM.RIGHT_KNEE, 0.55, 0.75);
+    set(LM.RIGHT_ANKLE, 0.55, 0.92);
+    const r = (abduct * Math.PI) / 180;
+    const dx = -Math.sin(r) * len;
+    const dy = Math.cos(r) * len;
+    const exx = sx + dx;
+    const eyy = sy + dy;
+    set(LM.LEFT_ELBOW, exx, eyy);
+    set(LM.RIGHT_ELBOW, 0.55 - dx, eyy);
+    // 前臂偏 8°，让肘角约 172°（微屈，在 [150,180] 内）
+    const b = ((abduct + 8) * Math.PI) / 180;
+    set(LM.LEFT_WRIST, exx - Math.sin(b) * len, eyy + Math.cos(b) * len);
+    set(LM.RIGHT_WRIST, 0.55 + Math.sin(b) * len, eyy + Math.cos(b) * len);
+    return lm;
+  };
+  const bad: string[] = [];
+  let t = 0;
+  for (const a of [10, 25, 40, 55, 70, 85, 92, 85, 70, 55, 40, 25, 10]) {
+    const ph = a >= 80 ? 'bottom' : a >= 40 ? 'moving' : 'top';
+    const v = eng.evaluate(pose(a), ph, (t += 60));
+    for (const x of v) bad.push(`${a}°:${x.ruleId}`);
+  }
+  assertEqual(bad.length, 0, `不该报错，实际：${bad.join(',')}`);
+});
+
+test('杠铃卧推：标准一次动作无任何误报', () => {
+  /*
+   * 卧推要同时控制「肘角」和「大臂与躯干夹角（约 60°）」。
+   * jointPose 只能控一个角，所以单独构造。
+   */
+  setVideoAspectRatio(1);
+  const ex = getExercise('benchpress')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  const pose = (elbowDeg: number, armTorso = 60): Landmark[] => {
+    const lm: Landmark[] = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    const sx = 0.45;
+    const sy = 0.4;
+    const len = 0.15;
+    const set = (i: number, x: number, y: number): void => {
+      lm[i] = { x, y, z: 0, visibility: 1 };
+    };
+    set(LM.LEFT_SHOULDER, sx, sy);
+    set(LM.LEFT_EAR, sx, sy - 0.08);
+    set(LM.LEFT_HIP, sx, sy + 0.2);
+    set(LM.RIGHT_SHOULDER, 0.55, sy);
+    set(LM.RIGHT_EAR, 0.55, sy - 0.08);
+    set(LM.RIGHT_HIP, 0.55, sy + 0.2);
+    set(LM.LEFT_KNEE, sx, 0.75);
+    set(LM.LEFT_ANKLE, sx, 0.92);
+    set(LM.RIGHT_KNEE, 0.55, 0.75);
+    set(LM.RIGHT_ANKLE, 0.55, 0.92);
+    const at = (armTorso * Math.PI) / 180;
+    const exx = sx - Math.sin(at) * len;
+    const eyy = sy + Math.cos(at) * len;
+    set(LM.LEFT_ELBOW, exx, eyy);
+    set(LM.RIGHT_ELBOW, 0.55 + Math.sin(at) * len, eyy);
+    const total = at + (Math.PI - (elbowDeg * Math.PI) / 180);
+    set(LM.LEFT_WRIST, exx - Math.sin(total) * len, eyy + Math.cos(total) * len);
+    set(LM.RIGHT_WRIST, 0.55 + Math.sin(total) * len, eyy + Math.cos(total) * len);
+    return lm;
+  };
+  const bad: string[] = [];
+  let t = 0;
+  for (const d of [150, 145, 130, 115, 100, 85, 70, 60, 55, 60, 70, 85, 100, 115, 130, 145, 150]) {
+    const ph = d >= 145 ? 'top' : d >= 100 ? 'lowering' : 'bottom';
+    const v = eng.evaluate(pose(d), ph, (t += 60));
+    for (const x of v) bad.push(`${d}°:${x.ruleId}`);
+  }
+  assertEqual(bad.length, 0, `不该报错，实际：${bad.join(',')}`);
+});
+
+test('哑铃弯举：标准一次动作无任何误报', () => {
+  const bad = runSequence(
+    'db-curl',
+    [165, 150, 130, 110, 90, 70, 55, 45, 55, 70, 90, 110, 130, 150, 165],
+    'elbow',
+    (d) => (d >= 150 ? 'top' : d >= 70 ? 'moving' : 'bottom'),
+    5,
+  );
+  assertEqual(bad.length, 0, `不该报错，实际：${bad.map((b) => `${b.at}°:${b.ruleId}`).join(',')}`);
+});
+
+test('深蹲没蹲够时要报出来', () => {
+  setVideoAspectRatio(1);
+  const ex = getExercise('barbell-squat')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  let t = 0;
+  for (let d = 175; d >= 130; d -= 10) {
+    eng.evaluate(jointPose({ joint: 'knee', deg: d, lean: 20 }),
+      (d >= 160 ? 'top' : d >= 100 ? 'moving' : 'bottom') as never, (t += 60));
+  }
+  let msg = '';
+  for (let i = 0; i < 12; i += 1) {
+    const v = eng.evaluate(jointPose({ joint: 'knee', deg: 130, lean: 20 }), 'moving', (t += 60));
+    const h = v.find((x) => x.ruleId === 'knee-depth');
+    if (h && !msg) msg = h.message;
+  }
+  assertEqual(msg.includes('没蹲到位'), true, `只蹲到 130° 应提示，实际：${msg}`);
+});
+
+test('卧推没下到位时要报出来', () => {
+  setVideoAspectRatio(1);
+  const ex = getExercise('benchpress')!;
+  const eng = new RuleEngine(ex, new ConfidenceGate(), 'left');
+  let t = 0;
+  for (const d of [150, 140, 125, 110]) {
+    eng.evaluate(jointPose({ joint: 'elbow', deg: d }),
+      (d >= 145 ? 'top' : d >= 100 ? 'lowering' : 'bottom') as never, (t += 60));
+  }
+  let msg = '';
+  for (let i = 0; i < 12; i += 1) {
+    const v = eng.evaluate(jointPose({ joint: 'elbow', deg: 110 }), 'lowering', (t += 60));
+    const h = v.find((x) => x.ruleId === 'bar-depth');
+    if (h && !msg) msg = h.message;
+  }
+  assertEqual(msg.includes('没下到位'), true, `只下到 110° 应提示，实际：${msg}`);
+});
+
+test('侧平举的肘角上限放宽到 180°（实测 23.9% 的帧超过 178°）', () => {
+  const ex = getExercise('db-lateral-raise')!;
+  const r = ex.rules.find((x) => x.id === 'elbow-fixed');
+  assertEqual(r !== undefined, true, '应有 elbow-fixed 规则');
+  assertEqual(r!.targetRange[1], 180, '上限应为 180，否则真人正常动作被误报');
+});
+
+test('侧平举不再有 lowering-control 角度规则', () => {
+  const ex = getExercise('db-lateral-raise')!;
+  const r = ex.rules.find((x) => x.id === 'lowering-control');
+  assertEqual(r, undefined, 'lowering-control 已删除，下落控制交给 TempoMonitor');
 });
 
 /* ------------------------------------------------------------------ */
