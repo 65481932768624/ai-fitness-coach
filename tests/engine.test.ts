@@ -20,6 +20,11 @@ import { RuleEngine } from '../src/engine/ruleEngine';
 import { SwayMonitor } from '../src/engine/swayMonitor';
 import { ShrugMonitor } from '../src/engine/shrugMonitor';
 import { LandmarkSmoother } from '../src/engine/smoother';
+import { CalibrationEngine, applyCalibration } from '../src/engine/calibrationEngine';
+import { categorize, summarize, sortByPriority, CATEGORY_META } from '../src/engine/errorTaxonomy';
+import type { CategorizedViolation } from '../src/engine/errorTaxonomy';
+import { decideCue, inferFatigue, inferPhase, CueTracker } from '../src/engine/cueSelector';
+
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
@@ -2556,6 +2561,252 @@ test('摇晃检测在未平滑的原始点上能触发（3 单位小幅也要能
     if (m.push(lm(Math.sin(i * 0.9) * 6))) hit = true;
   }
   assertEqual(hit, true, '原始点上的摇晃应能检出');
+});
+
+/* ------------------------------------------------------------------ */
+/* T3 C 方案：自校准 / 错误分类 / 话术选择                              */
+/* ------------------------------------------------------------------ */
+
+test('自校准：校准期内 isCalibrating 为 true，满 3 次后结束', () => {
+  const cal = new CalibrationEngine();
+  assertEqual(cal.isCalibrating(), true, '刚开始应该在校准期');
+  cal.countRep();
+  cal.countRep();
+  assertEqual(cal.isCalibrating(), true, '2 次后仍在校准期');
+  cal.countRep();
+  assertEqual(cal.isCalibrating(), false, '3 次后校准结束');
+});
+
+test('自校准：样本不足时不生成档案', () => {
+  const cal = new CalibrationEngine({ minSamples: 12 });
+  for (let i = 0; i < 5; i += 1) {
+    cal.observe('knee-depth', 90);
+  }
+  cal.countRep();
+  cal.countRep();
+  cal.countRep();
+  assertEqual(cal.canFinalize(), false, '只有 5 个样本，不够 12，不该能生成');
+  for (let i = 0; i < 10; i += 1) {
+    cal.observe('knee-depth', 90);
+  }
+  assertEqual(cal.canFinalize(), true, '15 个样本够了');
+});
+
+test('自校准：活动度受限时收紧上限，但不至于失效', () => {
+  const cal = new CalibrationEngine({ minSamples: 10 });
+  for (let i = 0; i < 30; i += 1) {
+    cal.observe('knee-depth', 60 + (i % 31));
+  }
+  const profile = cal.finish('barbell-squat', 'left');
+  const rules: JointRule[] = [
+    {
+      id: 'knee-depth',
+      label: '下蹲深度',
+      metric: 'angle',
+      triple: { a: 23, b: 25, c: 27 },
+      targetRange: [45, 115],
+      severity: 'warn',
+      messageLow: '蹲得不够深',
+      messageHigh: '蹲太深了',
+    },
+  ];
+  const out = applyCalibration(rules, profile);
+  const [low, high] = out[0].targetRange;
+  assertEqual(high < 115, true, `上限应从 115 收紧，实际 ${high}`);
+  assertEqual(high > 80, true, `上限不该低于用户实际能到的 90 太多，实际 ${high}`);
+  assertEqual(high - low >= (115 - 45) * 0.2, true, '区间不能塌陷');
+});
+
+test('自校准：安全类规则绝不调整', () => {
+  const cal = new CalibrationEngine({ minSamples: 10 });
+  for (let i = 0; i < 30; i += 1) {
+    cal.observe('knee-align', 15);
+  }
+  const profile = cal.finish('barbell-squat', 'left');
+  const rules: JointRule[] = [
+    {
+      id: 'knee-align',
+      label: '膝盖轨迹',
+      metric: 'angle',
+      triple: { a: 23, b: 25, c: 27 },
+      targetRange: [0, 7],
+      severity: 'error',
+      messageLow: '',
+      messageHigh: '膝盖内扣',
+    },
+  ];
+  const out = applyCalibration(rules, profile);
+  assertEqual(
+    out[0].targetRange[0] === 0 && out[0].targetRange[1] === 7,
+    true,
+    `安全规则不该被校准，实际 ${JSON.stringify(out[0].targetRange)}`,
+  );
+});
+
+test('自校准：没有档案时原样返回', () => {
+  const rules: JointRule[] = [
+    {
+      id: 'knee-depth',
+      label: '深度',
+      metric: 'angle',
+      triple: { a: 23, b: 25, c: 27 },
+      targetRange: [45, 115],
+      severity: 'warn',
+      messageLow: '',
+      messageHigh: '',
+    },
+  ];
+  const out = applyCalibration(rules, null);
+  assertEqual(out[0].targetRange[0], 45, '无档案时不该改');
+  assertEqual(out[0].targetRange[1], 115, '无档案时不该改');
+});
+
+test('错误分类：安全类关键词优先匹配', () => {
+  assertEqual(categorize('knee-align'), 'safety', 'knee-align 应归为安全');
+  assertEqual(categorize('lumbar-hyperextend'), 'safety', '腰椎应归为安全');
+  assertEqual(categorize('elbow-valgus'), 'safety', 'valgus 应归为安全');
+});
+
+test('错误分类：代偿与稳定分开', () => {
+  assertEqual(categorize('shoulder-shrug'), 'compensation', '耸肩是代偿');
+  assertEqual(categorize('scapula-shrug'), 'compensation', '肩胛是代偿');
+  assertEqual(categorize('sway'), 'stability', '摇晃是稳定问题');
+});
+
+test('错误分类：幅度类兜底', () => {
+  assertEqual(categorize('knee-depth'), 'range', '深度是幅度');
+  assertEqual(categorize('arm-height'), 'range', '高度是幅度');
+  assertEqual(categorize('unknown-rule-xyz'), 'range', '未知规则兜底为幅度');
+});
+
+test('错误分类：汇总归因，安全优先', () => {
+  const vs: CategorizedViolation[] = [
+    { ruleId: 'knee-depth', category: 'range', meta: CATEGORY_META.range, message: '', timestampMs: 1 },
+    { ruleId: 'knee-depth', category: 'range', meta: CATEGORY_META.range, message: '', timestampMs: 2 },
+    { ruleId: 'knee-align', category: 'safety', meta: CATEGORY_META.safety, message: '', timestampMs: 3 },
+  ];
+  const sum = summarize(vs);
+  assertEqual(sum.total, 3, '总数应为 3');
+  assertEqual(sum.dominant, 'range', '数量最多的是幅度');
+  assertEqual(sum.mostSevere, 'safety', '最严重的是安全');
+  assertEqual(sum.verdict.includes('安全'), true, `结论应提安全，实际：${sum.verdict}`);
+});
+
+test('错误分类：排序把安全类放最前', () => {
+  const vs: CategorizedViolation[] = [
+    { ruleId: 'knee-depth', category: 'range', meta: CATEGORY_META.range, message: '', timestampMs: 1 },
+    { ruleId: 'breath', category: 'breath', meta: CATEGORY_META.breath, message: '', timestampMs: 2 },
+    { ruleId: 'knee-align', category: 'safety', meta: CATEGORY_META.safety, message: '', timestampMs: 3 },
+  ];
+  const sorted = sortByPriority(vs);
+  assertEqual(sorted[0].category, 'safety', '安全类应排最前');
+  assertEqual(sorted[sorted.length - 1].category, 'breath', '呼吸类应排最后');
+});
+
+test('话术：同一错误说满 3 次后闭嘴', () => {
+  const base = {
+    repIndex: 5,
+    totalReps: 10,
+    consecutiveCount: 1,
+    fatigue: 'fresh' as const,
+    phase: 'main' as const,
+    category: 'range' as const,
+  };
+  const d0 = decideCue({ ...base, timesSaid: 0 });
+  assertEqual(d0.shouldSpeak, true, '第一次该说');
+  assertEqual(d0.tone, 'explain', '第一次用解释语气');
+
+  const d1 = decideCue({ ...base, timesSaid: 1 });
+  assertEqual(d1.shouldSpeak, true, '第二次该说');
+  assertEqual(d1.tone, 'remind', '第二次用提醒语气');
+
+  const d3 = decideCue({ ...base, timesSaid: 3 });
+  assertEqual(d3.shouldSpeak, false, '说满 3 次后闭嘴');
+});
+
+test('话术：连续犯 3 次转为归因', () => {
+  const d = decideCue({
+    repIndex: 6,
+    totalReps: 10,
+    timesSaid: 1,
+    consecutiveCount: 3,
+    fatigue: 'fresh',
+    phase: 'main',
+    category: 'range',
+  });
+  assertEqual(d.shouldSpeak, true, '该说');
+  assertEqual(d.tone, 'attribute', '连续犯应转为归因语气');
+});
+
+test('话术：热身阶段只说安全类', () => {
+  const d = decideCue({
+    repIndex: 1,
+    totalReps: 10,
+    timesSaid: 0,
+    consecutiveCount: 1,
+    fatigue: 'fresh',
+    phase: 'warmup',
+    category: 'range',
+  });
+  assertEqual(d.shouldSpeak, false, '热身期幅度问题不该说');
+
+  const dSafety = decideCue({
+    repIndex: 1,
+    totalReps: 10,
+    timesSaid: 0,
+    consecutiveCount: 1,
+    fatigue: 'fresh',
+    phase: 'warmup',
+    category: 'safety',
+  });
+  assertEqual(dSafety.shouldSpeak, true, '热身期安全问题仍要说');
+});
+
+test('话术：疲劳时的幅度问题用共情语气', () => {
+  const d = decideCue({
+    repIndex: 8,
+    totalReps: 10,
+    timesSaid: 1,
+    consecutiveCount: 1,
+    fatigue: 'tired',
+    phase: 'main',
+    category: 'range',
+  });
+  assertEqual(d.shouldSpeak, true, '该说');
+  assertEqual(d.tone, 'empathize', '疲劳时应共情而非指责');
+});
+
+test('话术：疲劳推断', () => {
+  assertEqual(inferFatigue(1, 10, 0, 1), 'fresh', '刚开始应该是 fresh');
+  assertEqual(inferFatigue(8, 10, 5, 5), 'tired', '后半段错误多应该是 tired');
+  assertEqual(inferFatigue(5, 10, 2, 5), 'moderate', '中段应该 moderate');
+});
+
+test('话术：阶段推断', () => {
+  assertEqual(inferPhase(1, 10), 'warmup', '前 20% 是热身');
+  assertEqual(inferPhase(5, 10), 'main', '中间是主组');
+  assertEqual(inferPhase(10, 10), 'finish', '最后是收尾');
+});
+
+test('话术：CueTracker 记录说过的次数', () => {
+  const t = new CueTracker();
+  t.observe(['knee-depth']);
+  t.markSaid('knee-depth');
+  t.markSaid('knee-depth');
+  const ctx = t.observe(['knee-depth']);
+  const info = ctx.get('knee-depth')!;
+  assertEqual(info.timesSaid, 2, `应该说过了 2 次，实际 ${info.timesSaid}`);
+  assertEqual(info.consecutiveCount >= 2, true, '连续次数应该累加');
+});
+
+test('话术：CueTracker 中断后连续计数归零', () => {
+  const t = new CueTracker();
+  t.observe(['knee-depth']);
+  t.observe(['knee-depth']);
+  t.observe([]);
+  const ctx = t.observe(['knee-depth']);
+  const info = ctx.get('knee-depth')!;
+  assertEqual(info.consecutiveCount, 1, `中断后应重新计数，实际 ${info.consecutiveCount}`);
 });
 
 /* ------------------------------------------------------------------ */

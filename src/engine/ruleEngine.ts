@@ -43,6 +43,8 @@ export class RuleEngine {
   private lastMoveAt = new Map<string, number>();
   /** 当前帧时间戳，updateDirection 内部要用 */
   private frameNow = 0;
+  /** 最近一帧各规则的实测值（供自校准学习个人范围） */
+  private lastMeasurements: Array<{ ruleId: string; value: number }> = [];
   /**
    * 方向切换阈值：累计位移超过该值才认方向改变。
    * 1.5° 约等于关键点抖动幅度的 3 倍，实测能滤掉噪声。
@@ -75,6 +77,8 @@ export class RuleEngine {
    * @returns 违规列表（可能为空）
    */
   evaluate(landmarks: Landmark[], phase: ExercisePhase, timestampMs: number): RuleViolation[] {
+    this.lastMeasurements = [];
+
     const violations: RuleViolation[] = [];
     this.frameNow = timestampMs;
     if (landmarks.length < 33) {
@@ -95,6 +99,7 @@ export class RuleEngine {
         continue;
       }
       const angle = this.measure(landmarks, rule, triple);
+      this.lastMeasurements.push({ ruleId: rule.id, value: angle });
       this.updateDirection(rule.id, angle);
 
       if (!this.isRuleActive(rule, phase)) {
@@ -123,6 +128,7 @@ export class RuleEngine {
         continue;
       }
       const angle = this.measure(landmarks, rule, triple);
+      this.lastMeasurements.push({ ruleId: rule.id, value: angle });
       this.updateDirection(rule.id, angle);
       const violation = this.evaluateRule(rule, timestampMs, triple, angle);
       if (violation) {
@@ -305,5 +311,27 @@ export class RuleEngine {
   /** 获取动作配置 */
   getConfig(): ExerciseConfig {
     return this.config;
+  }
+
+  /**
+   * 最近一帧各规则的实测值。
+   *
+   * 供 CalibrationEngine 学习个人活动范围：
+   * 前 3 次动作期间记录每个指标实际达到的最小/最大值，
+   * 之后据此动态调整规则区间。
+   */
+  getLastMeasurements(): Array<{ ruleId: string; value: number }> {
+    return this.lastMeasurements;
+  }
+
+  /**
+   * 替换规则集（用于应用自校准结果）。
+   *
+   * 只替换 rules 数组，其余配置（计数、评分）保持不变。
+   * 同时清空方向/停留状态，因为区间变了，旧的方向判定已失效。
+   */
+  setRules(rules: import('../types/exercise').JointRule[]): void {
+    this.config = { ...this.config, rules };
+    this.resetDirection();
   }
 }

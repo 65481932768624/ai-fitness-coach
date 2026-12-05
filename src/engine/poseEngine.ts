@@ -32,6 +32,10 @@ import { inferTempoConfig, TempoMonitor } from './tempoMonitor';
 import { inferShapeConfig, pickDominantTriple, ShapeMonitor } from './shapeMonitor';
 import { SwayMonitor } from './swayMonitor';
 import { ShrugMonitor } from './shrugMonitor';
+import { CalibrationEngine, applyCalibration } from './calibrationEngine';
+import { categorize, CATEGORY_META, sortByPriority, summarize } from './errorTaxonomy';
+import { decideCue, inferFatigue, inferPhase, CueTracker } from './cueSelector';
+import type { CategorizedViolation } from './errorTaxonomy';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
 
@@ -67,6 +71,20 @@ export class PoseEngine {
    * 但 violations 数组在 processRepFrame 里组装，所以先暂存。
    */
   private pendingPostureViolations: RuleViolation[] = [];
+
+  /*
+   * ============ C 方案：自校准 / 分类 / 话术 ============
+   *
+   * calibration：前 3 次动作学习个人活动范围，之后动态调整幅度类区间。
+   *              校准期内不报幅度类错误，避免新手第一下就被骂。
+   * cueTracker： 追踪每个错误说过几次、连续犯几次，用于话术选择。
+   * lastSummary：本组结束时的归因结论（「你这次主要是稳定性问题」）。
+   */
+  private calibration = new CalibrationEngine();
+  private readonly cueTracker = new CueTracker();
+  private lastSummary: import('./errorTaxonomy').ErrorSummary | null = null;
+  /** 是否启用自校准（可由设置关闭） */
+  private calibrationEnabled = true;
   /** 形态监控用的主导关节三点，初始化时从规则推断 */
   private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
@@ -446,18 +464,27 @@ export class PoseEngine {
         timestampMs: now,
       });
     }
-    const shrugVerdict = this.shrug.push(raw);
-    if (shrugVerdict) {
-      this.pendingPostureViolations.push({
-        ruleId: 'shrug',
-        label: '耸肩',
-        severity: 'warn',
-        message: shrugVerdict.message,
-        actualAngle: Math.round(Math.min(shrugVerdict.deltaL, shrugVerdict.deltaR)),
-        targetRange: [0, 0],
-        timestampMs: now,
-      });
-    }
+    /*
+     * ============ 耸肩检测：暂时关闭 ============
+     *
+     * 用真实视频（5 个动作，2300+ 帧）验证过：耳肩距这个指标
+     * 无法区分「真耸肩」和「正常动作中头部相对肩膀的自然移动」。
+     *
+     * 实测各候选指标的区分度（正常数据最大偏离 vs 真耸肩幅度）：
+     *   耳肩距绝对值     51.5%  vs  39.5%   ❌ 噪声更大
+     *   肩高/躯干长度   151.6%  vs  31.0%   ❌
+     *   耳肩比          55.5%  vs  33.4%   ❌
+     *   耳肩/肩髋       78.6%  vs  41.7%   ❌
+     *   肩在耳髋连线     0.127  vs  0.043   ❌
+     *   耳肩距变化速度  -0.535  vs -0.385  ❌
+     *
+     * 根因：MediaPipe 的耳点长在头上，做任何动作头部都会相对肩膀移动，
+     * 这个噪声比真耸肩信号大 2-3 倍，把信号完全盖住。
+     *
+     * 产品取舍：宁可少一个提示，也不要错误提示。
+     * 检测逻辑（ShrugMonitor）保留在代码里，等有真实耸肩素材重新标定后再启用。
+     */
+    void this.shrug;
   }
 
   /** reps 模式单帧处理 */
@@ -493,6 +520,64 @@ export class PoseEngine {
       this.pendingPostureViolations = [];
     }
 
+    /*
+     * ============ C 方案：分类 + 校准抑制 + 话术过滤 ============
+     *
+     * 顺序很重要：
+     * 1. 先分类（每条违规归入七类之一）
+     * 2. 校准期内抑制幅度类（新手第一下不该被骂）
+     * 3. 话术过滤（同一错误说满 3 次就闭嘴，热身期只说安全类）
+     * 4. 按优先级排序（安全永远先说）
+     */
+    const categorized: CategorizedViolation[] = violations.map((v) => {
+      const category = categorize(v.ruleId);
+      return {
+        ruleId: v.ruleId,
+        category,
+        meta: CATEGORY_META[category],
+        message: v.message,
+        timestampMs: v.timestampMs,
+      };
+    });
+
+    // 校准期内抑制幅度类提示
+    let speakable = categorized;
+    if (this.calibrationEnabled && this.calibration.isCalibrating()) {
+      speakable = speakable.filter((v) => v.category !== 'range' && v.category !== 'symmetry');
+    }
+
+    // 话术过滤：决定这一刻哪些错误还值得说
+    const cueCtx = this.cueTracker.observe(speakable.map((v) => v.ruleId));
+    const phase = inferPhase(state.repCount, 10);
+    const fatigue = inferFatigue(
+      state.repCount,
+      10,
+      this.currentRepViolations.length,
+      Math.max(1, state.repCount),
+    );
+    speakable = speakable.filter((v) => {
+      const info = cueCtx.get(v.ruleId);
+      const decision = decideCue({
+        repIndex: state.repCount,
+        totalReps: 10,
+        timesSaid: info?.timesSaid ?? 0,
+        consecutiveCount: info?.consecutiveCount ?? 1,
+        fatigue,
+        phase,
+        category: v.category,
+      });
+      if (decision.shouldSpeak) {
+        this.cueTracker.markSaid(v.ruleId);
+      }
+      return decision.shouldSpeak;
+    });
+
+    // 按优先级排序：安全类永远排最前，决定先说什么
+    const ordered = sortByPriority(speakable);
+    const orderedViolations: RuleViolation[] = ordered
+      .map((c) => violations.find((v) => v.ruleId === c.ruleId))
+      .filter((v): v is RuleViolation => v !== undefined);
+
     // 累计本次 rep 的违规（去重：每规则每 rep 只记一次）
     for (const v of violations) {
       if (!this.currentRepViolations.some((x) => x.ruleId === v.ruleId)) {
@@ -519,6 +604,17 @@ export class PoseEngine {
       this.accumulatedViolations.push(...this.currentRepViolations);
       this.currentRepViolations = [];
       this.lastRepEndMs = now;
+
+      /*
+       * 喂校准器：把这次动作里各规则的实际测量值记下来。
+       * 校准器只用这些值学习个人活动范围，不参与判定。
+       */
+      if (this.calibrationEnabled) {
+        this.calibration.countRep();
+        for (const v of this.ruleEngine.getLastMeasurements()) {
+          this.calibration.observe(v.ruleId, v.value);
+        }
+      }
       currentScore = score;
 
       /*
@@ -532,15 +628,36 @@ export class PoseEngine {
       }
     }
 
-    // 语音反馈
-    const spoken = this.feedback.submit(violations, now);
-    if (violations.length > 0) {
+    // 语音反馈：只播报通过话术过滤后的（按优先级排序）
+    const spoken = this.feedback.submit(orderedViolations, now);
+    if (orderedViolations.length > 0) {
       this.lastErrorFeedbackAtMs = now;
     }
     const coached = this.deliverCoaching(spoken, now);
     const feedbackText = spoken ?? coached;
 
+    /*
+     * ============ lastFeedback 的显示策略 ============
+     *
+     * 原来的写法是 `feedbackText ?? this.lastSnapshot.lastFeedback`，
+     * 也就是「没新文案就沿用上一帧」。本意是让提示多停留一会儿，
+     * 但会导致一个严重问题：
+     *
+     * 违规消失后，屏幕上的红字还在，用户以为一直在犯错。
+     * 实测深蹲 68 帧有违规，却有 157 帧显示提示 —— 多出来的
+     * 89 帧全是残留。
+     *
+     * 新策略：
+     * - 本帧有话要说 → 显示新话
+     * - 本帧没有违规了 → 清空（问题解决了就该消失）
+     * - 本帧有违规但话术过滤掉了（说满3次） → 保留 violations 高亮，
+     *   但不再显示文字，避免刷屏
+     */
+    const hasViolationsNow = violations.length > 0;
+    const displayFeedback = feedbackText ?? (hasViolationsNow ? null : null);
+
     // 绘制
+    // 画布仍然画出所有违规（用户要看到全部问题），只是语音有取舍
     this.renderer.render(landmarks, violations, this.config);
 
     this.emitSnapshot({
@@ -548,7 +665,7 @@ export class PoseEngine {
       phase: state.phaseLabel,
       repCount: state.repCount,
       currentScore,
-      lastFeedback: feedbackText ?? this.lastSnapshot.lastFeedback,
+      lastFeedback: displayFeedback,
       violations,
     });
   }
@@ -565,6 +682,17 @@ export class PoseEngine {
     this.holdElapsedMs = now - this.startedAtMs;
 
     let violations = this.ruleEngine.evaluateAll(landmarks, now);
+
+    /*
+     * 合并摇晃/耸肩违规。
+     * 之前这里漏了 —— 只有 processRepFrame 消费 pendingPostureViolations，
+     * 所以 hold 模式（平板支撑等）下这两个检测器跑了但结果被丢弃。
+     */
+    if (this.pendingPostureViolations.length > 0) {
+      violations = violations.concat(this.pendingPostureViolations);
+      this.pendingPostureViolations = [];
+    }
+
     let passRate = this.computePassRate();
 
     if (now - this.lastHoldSampleMs >= sampleInterval) {
@@ -645,6 +773,23 @@ export class PoseEngine {
 
     const topIssues = this.buildTopIssues();
 
+    /*
+     * 生成归因结论：告诉用户「这次主要是哪类问题」，
+     * 而不是罗列 8 条零散的错误。
+     */
+    this.lastSummary = summarize(
+      this.accumulatedViolations.map((v) => {
+        const category = categorize(v.ruleId);
+        return {
+          ruleId: v.ruleId,
+          category,
+          meta: CATEGORY_META[category],
+          message: v.message,
+          timestampMs: v.timestampMs,
+        };
+      }),
+    );
+
     if (!config) {
       return {
         sessionId: generateId(),
@@ -718,5 +863,41 @@ export class PoseEngine {
       .map(([ruleId, info]) => ({ ruleId, label: info.label, count: info.count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 3);
+  }
+
+  /**
+   * 本组的归因结论（「这次主要是稳定性问题」）。
+   *
+   * 由 buildSummary 在结束时生成，UI 可在结果页展示，
+   * 比罗列一堆错误更有指导意义。
+   */
+  getErrorSummary(): import('./errorTaxonomy').ErrorSummary | null {
+    return this.lastSummary;
+  }
+
+  /**
+   * 导出当前校准档案（供持久化保存）。
+   * 没有足够数据时返回 null。
+   */
+  exportCalibrationProfile(): import('./calibrationEngine').CalibrationProfile | null {
+    if (!this.config || !this.calibration.canFinalize()) {
+      return null;
+    }
+    return this.calibration.finish(this.config.id, this.config.side === 'right' ? 'right' : 'left');
+  }
+
+  /**
+   * 导入已保存的校准档案，把规则区间调整到这个人的活动范围。
+   * 在 init 之后调用。
+   */
+  importCalibrationProfile(profile: import('./calibrationEngine').CalibrationProfile | null): void {
+    if (!profile || !this.ruleEngine) {
+      return;
+    }
+    if (!this.config) {
+      return;
+    }
+    const adjusted = applyCalibration(this.config.rules, profile);
+    this.ruleEngine.setRules(adjusted);
   }
 }
