@@ -22,7 +22,7 @@ function rulesFor(family: string): ReturnType<typeof lockoutRule>[] {
     case 'fly': return [elbowHoldRule()];
     case 'pushup': return [bottomRule(), bodyLineRule()];
     case 'dip': return [bottomRule([50, 100]), lockoutRule(), bodyLineRule()];
-    case 'pulldown': return [lockoutRule([150, 178]), bottomRule([40, 95], '拉太深了，肘部别过度屈', '没拉到位，手肘再往回收')];
+    case 'pulldown': return [lockoutRule([150, 178], '手臂没伸直，让背阔肌完全拉长'), bottomRule([40, 95], '拉太深了，肘部别过度屈', '没拉到位，手肘再往回收')];
     case 'row': return [bottomRule([35, 95], '拉太深了，肘部别过度屈', '没拉到位，肘往腰靠'), torsoLeanRule()];
     case 'straight-arm': return [elbowHoldRule([160, 178])];
     case 'deadlift': return [flatBackRule()];

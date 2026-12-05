@@ -102,7 +102,7 @@ for (const entry of LIBRARY2) {
  * 加新动作到最前面时，直接往数组末尾追加即可。
  */
 export const PRIORITY_EXERCISE_IDS = [
-  'pulldown',         // 高位下拉（手写旗舰版）
+  'wide-pulldown',    // 宽距高位下拉（库生成，8 条要领）
   'barbell-squat',    // 杠铃深蹲（库生成，难度3，名实相符）
   'db-lateral-raise', // 哑铃侧平举（库生成）
   'benchpress',       // 杠铃卧推（手写旗舰版）

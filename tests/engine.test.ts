@@ -1513,7 +1513,7 @@ test('置顶不丢失任何动作', () => {
 
 test('置顶动作的名称与用户预期一致', () => {
   const expectNames: Record<string, string> = {
-    pulldown: '高位下拉',
+    'wide-pulldown': '宽距高位下拉',
     'barbell-squat': '杠铃深蹲',
     'db-lateral-raise': '哑铃侧平举',
     benchpress: '杠铃卧推',

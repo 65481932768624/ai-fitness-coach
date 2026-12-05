@@ -55,13 +55,22 @@ const TORSO_LINE = { a: LM.LEFT_SHOULDER, b: LM.LEFT_HIP, c: LM.LEFT_KNEE };
 // 从 71 段要点归纳的跨动作通用判定（提取报告 §三）。
 
 /** 顶端肘角：接近伸直但不锁死。手册：肘部与身体夹角45°—75°，不锁死 */
-export function lockoutRule(range: readonly [number, number] = [145, 172]): JointRule {
+/**
+ * 顶端肘部微屈：动作顶点手肘不要完全锁死。
+ *
+ * 默认文案是推类动作（推起）的措辞。拉类动作（如下拉）需要传自定义文案，
+ * 否则会出现「还没推到位」这种与动作不符的提示。
+ */
+export function lockoutRule(
+  range: readonly [number, number] = [145, 172],
+  messageLow = '还没推到位，继续推起接近伸直',
+): JointRule {
   return {
     id: 'lockout',
     label: '顶端微曲',
     triple: TRIPLES.LEFT_ELBOW,
     targetRange: [...range] as [number, number],
-    messageLow: '还没推到位，继续推起接近伸直',
+    messageLow,
     messageHigh: '肘别完全锁死，保留一点微曲护关节',
     severity: 'warn',
     weight: 25,
