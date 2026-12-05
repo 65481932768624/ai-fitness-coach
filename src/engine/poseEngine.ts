@@ -803,6 +803,8 @@ export class PoseEngine {
         passReps: 0,
         avgScore: 0,
         topIssues,
+        errorVerdict: this.lastSummary?.verdict,
+        categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
       };
     }
 
@@ -823,6 +825,8 @@ export class PoseEngine {
         holdDurationMs: this.holdElapsedMs,
         passRate,
         topIssues,
+        errorVerdict: this.lastSummary?.verdict,
+        categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
       };
     }
 
@@ -845,6 +849,8 @@ export class PoseEngine {
       passReps,
       avgScore,
       topIssues,
+      errorVerdict: this.lastSummary?.verdict,
+      categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
     };
   }
 
