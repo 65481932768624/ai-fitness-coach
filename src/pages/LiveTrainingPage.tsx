@@ -20,6 +20,8 @@ import { getExercise, isExerciseId } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 import { useCamera } from '../hooks/useCamera';
 import { usePoseEngine } from '../hooks/usePoseEngine';
+import { loadConfig as loadLlmConfig } from '../services/coachChat';
+import type { JudgeResult } from '../engine/llmJudge';
 import { useSpeech } from '../hooks/useSpeech';
 import { formatDuration, formatPercent } from '../utils/format';
 
@@ -54,6 +56,39 @@ export function LiveTrainingPage(): JSX.Element {
   const videoRef = camera.videoRef;
 
   const engine = usePoseEngine(videoRef, canvasRef);
+
+  /*
+   * ============ 大模型实时判定（L2 层） ============
+   *
+   * 复用问答页已保存的 LLM 配置（localStorage 里的同一份）。
+   * 用户在问答页配过一次，训练时自动生效，不用重复配置。
+   *
+   * 没配置时自动关闭 AI，纯规则工作，不报错不打扰。
+   */
+  const [aiEnabled, setAiEnabled] = useState<boolean>(false);
+  const [aiResult, setAiResult] = useState<JudgeResult | null>(null);
+
+  useEffect(() => {
+    const cfg = loadLlmConfig();
+    const eng = engine.engineRef.current;
+    if (!eng) {
+      return;
+    }
+    if (cfg && cfg.apiKey) {
+      eng.setJudgeConfig({
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        apiKey: cfg.apiKey,
+        temperature: 0.2,
+        timeoutMs: 2500,
+      });
+      eng.onJudge((r: JudgeResult) => setAiResult(r));
+      setAiEnabled(true);
+    } else {
+      eng.setJudgeConfig(null);
+      setAiEnabled(false);
+    }
+  }, [engine.engineRef, engine.isRunning]);
 
   // 计时器（只累计真正在跑的时间）
   useEffect(() => {
@@ -253,6 +288,44 @@ export function LiveTrainingPage(): JSX.Element {
                   kind={bannerKind}
                   message={bannerMessage}
                 />
+                {/*
+                  * AI 判定面板（L2 层）。
+                  *
+                  * 只在配置了大模型后显示。规则引擎逐帧跑（L1），
+                  * 每次动作完成时大模型看完整轨迹给语义判断（L2）。
+                  */}
+                {aiEnabled && aiResult ? (
+                  <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-black/70 px-3.5 py-2.5 backdrop-blur-sm">
+                    <div className="mb-1 flex items-center gap-1.5">
+                      <span
+                        className={`inline-block h-1.5 w-1.5 rounded-full ${
+                          aiResult.severity === 'error'
+                            ? 'bg-[#FF6B6B]'
+                            : aiResult.severity === 'warn'
+                              ? 'bg-[#FFC94D]'
+                              : 'bg-[#8FD44A]'
+                        }`}
+                      />
+                      <span className="text-[10px] font-medium tracking-wide text-white/60">
+                        AI 判定
+                      </span>
+                    </div>
+                    {aiResult.hasIssue && aiResult.issues.length > 0 ? (
+                      <>
+                        <div className="text-[12px] font-medium leading-snug text-white">
+                          {aiResult.issues[0].detail}
+                        </div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-white/70">
+                          {aiResult.issues[0].advice}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-[12px] font-medium leading-snug text-white">
+                        {aiResult.summary || '这次动作没问题'}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
               </>
             }
           />

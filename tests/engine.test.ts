@@ -20,6 +20,10 @@ import { RuleEngine } from '../src/engine/ruleEngine';
 import { SwayMonitor } from '../src/engine/swayMonitor';
 import { ShrugMonitor } from '../src/engine/shrugMonitor';
 import { LandmarkSmoother } from '../src/engine/smoother';
+import { RepBuffer, serializeRep } from '../src/engine/repAnalyzer';
+import type { CompressedRep } from '../src/engine/repAnalyzer';
+import { parseJudgeResult, JudgeScheduler } from '../src/engine/llmJudge';
+
 import { CalibrationEngine, applyCalibration } from '../src/engine/calibrationEngine';
 import { categorize, summarize, sortByPriority, CATEGORY_META } from '../src/engine/errorTaxonomy';
 import type { CategorizedViolation } from '../src/engine/errorTaxonomy';
@@ -2807,6 +2811,177 @@ test('话术：CueTracker 中断后连续计数归零', () => {
   const ctx = t.observe(['knee-depth']);
   const info = ctx.get('knee-depth')!;
   assertEqual(info.consecutiveCount, 1, `中断后应重新计数，实际 ${info.consecutiveCount}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* T4 大模型实时判定（L2 层）                                           */
+/* ------------------------------------------------------------------ */
+
+test('大模型判定：解析正常 JSON', () => {
+  const r = parseJudgeResult(
+    '{"hasIssue":true,"severity":"warn","issues":[{"aspect":"下蹲深度","detail":"膝角只到 100°","advice":"再蹲深一点"}],"summary":"深度不够"}',
+  );
+  assertEqual(r !== null, true, '应该解析成功');
+  assertEqual(r!.hasIssue, true, 'hasIssue 应为 true');
+  assertEqual(r!.severity, 'warn', 'severity 应为 warn');
+  assertEqual(r!.issues.length, 1, '应有 1 条问题');
+  assertEqual(r!.issues[0].aspect, '下蹲深度', 'aspect 应正确');
+});
+
+test('大模型判定：剥掉 markdown 代码块', () => {
+  const r = parseJudgeResult(
+    '```json\n{"hasIssue":false,"severity":"none","issues":[],"summary":"动作标准"}\n```',
+  );
+  assertEqual(r !== null, true, '应该能剥掉代码块解析');
+  assertEqual(r!.hasIssue, false, 'hasIssue 应为 false');
+});
+
+test('大模型判定：带前后废话也能提取', () => {
+  const r = parseJudgeResult(
+    '好的，我来分析一下。{"hasIssue":true,"severity":"error","issues":[],"summary":"膝盖内扣"}以上是我的判断。',
+  );
+  assertEqual(r !== null, true, '应该能从废话里提取 JSON');
+  assertEqual(r!.severity, 'error', 'severity 应为 error');
+});
+
+test('大模型判定：返回乱码时返回 null（降级）', () => {
+  assertEqual(parseJudgeResult('这不是 JSON'), null, '乱码应返回 null');
+  assertEqual(parseJudgeResult(''), null, '空字符串应返回 null');
+  assertEqual(parseJudgeResult('{"foo":"bar"}'), null, '缺少 hasIssue 应返回 null');
+});
+
+test('大模型判定：issues 超过 2 条时截断', () => {
+  const r = parseJudgeResult(
+    '{"hasIssue":true,"severity":"warn","issues":[{"aspect":"a","detail":"1","advice":"x"},{"aspect":"b","detail":"2","advice":"y"},{"aspect":"c","detail":"3","advice":"z"}],"summary":"多问题"}',
+  );
+  assertEqual(r!.issues.length, 2, '最多保留 2 条问题');
+});
+
+test('大模型判定：severity 缺失时按 hasIssue 推断', () => {
+  const r = parseJudgeResult('{"hasIssue":true,"issues":[],"summary":"x"}');
+  assertEqual(r!.severity, 'warn', 'hasIssue=true 且无 severity 时应推断为 warn');
+  const r2 = parseJudgeResult('{"hasIssue":false,"issues":[],"summary":"x"}');
+  assertEqual(r2!.severity, 'none', 'hasIssue=false 且无 severity 时应推断为 none');
+});
+
+test('调用频率控制：前 3 次必调', () => {
+  const s = new JudgeScheduler();
+  assertEqual(s.shouldJudge(), true, '第 1 次必调');
+  assertEqual(s.shouldJudge(), true, '第 2 次必调');
+  assertEqual(s.shouldJudge(), true, '第 3 次必调');
+});
+
+test('调用频率控制：连续干净后降频', () => {
+  const s = new JudgeScheduler();
+  // 前 3 次调用并记录「无问题」
+  for (let i = 0; i < 3; i += 1) {
+    s.shouldJudge();
+    s.record({ hasIssue: false, severity: 'none', issues: [], summary: '' });
+  }
+  // 之后应该降频：3 次里只调 1 次
+  const results = [s.shouldJudge(), s.shouldJudge(), s.shouldJudge()];
+  const trueCount = results.filter(Boolean).length;
+  assertEqual(trueCount, 1, `连续干净后 3 次里应只调 1 次，实际 ${trueCount}`);
+});
+
+test('调用频率控制：发现问题后恢复每次都调', () => {
+  const s = new JudgeScheduler();
+  for (let i = 0; i < 3; i += 1) {
+    s.shouldJudge();
+    s.record({ hasIssue: false, severity: 'none', issues: [], summary: '' });
+  }
+  // 模拟发现问题
+  s.record({ hasIssue: true, severity: 'warn', issues: [], summary: '' });
+  // 恢复每次都调
+  assertEqual(s.shouldJudge(), true, '发现问题后应立即恢复调用');
+});
+
+test('轨迹压缩：相位数据正确提取', () => {
+  const buf = new RepBuffer('barbell-squat', '杠铃深蹲');
+  // 造一段膝角从 170 降到 80 再回到 170 的数据
+  for (let i = 0; i < 60; i += 1) {
+    const phase = i / 60;
+    // 膝角：170 → 80 → 170（三角形）
+    const knee = phase < 0.5 ? 170 - phase * 2 * 90 : 80 + (phase - 0.5) * 2 * 90;
+    const lm = Array.from({ length: 33 }, () => ({
+      x: 0.5, y: 0.5, z: 0, visibility: 1,
+    }));
+    // 造出让 calcJointAngle 返回 knee 的几何关系
+    const rad = (knee * Math.PI) / 180;
+    lm[LM.LEFT_HIP] = { x: 0.5, y: 0.3, z: 0, visibility: 1 };
+    lm[LM.LEFT_KNEE] = { x: 0.5, y: 0.5, z: 0, visibility: 1 };
+    lm[LM.LEFT_ANKLE] = {
+      x: 0.5 + Math.sin(Math.PI - rad) * 0.2,
+      y: 0.5 + Math.cos(Math.PI - rad) * 0.2,
+      z: 0, visibility: 1,
+    };
+    buf.push(lm, i * 33);
+  }
+  const rep = buf.finish([]);
+  assertEqual(rep !== null, true, '应该能生成压缩轨迹');
+  assertEqual(rep!.phases.length, 5, '应有 5 个相位采样');
+  assertEqual(rep!.stats.rangeOfMotion > 50, true, `活动范围应大于 50°，实际 ${rep!.stats.rangeOfMotion}`);
+  assertEqual(rep!.durationMs > 0, true, '时长应大于 0');
+});
+
+test('轨迹压缩：数据不足时返回 null', () => {
+  const buf = new RepBuffer('db-curl', '哑铃弯举');
+  buf.push(Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 })), 0);
+  assertEqual(buf.finish([]), null, '只有 1 帧时应返回 null');
+});
+
+test('轨迹序列化：包含关键信息', () => {
+  const rep: CompressedRep = {
+    exerciseId: 'barbell-squat',
+    exerciseName: '杠铃深蹲',
+    repIndex: 3,
+    durationMs: 1800,
+    phases: [
+      { label: '起始', tMs: 0, angles: { 左膝角: 170 } },
+      { label: '极值点', tMs: 900, angles: { 左膝角: 80 } },
+    ],
+    stats: {
+      rangeOfMotion: 90,
+      bottomStallMs: 200,
+      eccentricMs: 900,
+      concentricMs: 900,
+      asymmetry: 12,
+    },
+    ruleFlags: [{ ruleId: 'knee-depth', label: '下蹲深度', message: '蹲得不够深' }],
+  };
+  const text = serializeRep(rep, '下蹲深度');
+  assertEqual(text.includes('杠铃深蹲'), true, '应包含动作名');
+  assertEqual(text.includes('左膝角 80'), true, '应包含角度数据');
+  assertEqual(text.includes('活动范围 90'), true, '应包含活动范围');
+  assertEqual(text.includes('下蹲深度'), true, '应包含规则标记');
+  assertEqual(text.includes('左右最大差值 12'), true, '应包含对称性');
+});
+
+test('轨迹序列化：token 控制在可接受范围', () => {
+  const rep: CompressedRep = {
+    exerciseId: 'barbell-squat',
+    exerciseName: '杠铃深蹲',
+    repIndex: 1,
+    durationMs: 1800,
+    phases: [
+      { label: '起始', tMs: 0, angles: { 左膝角: 170, 右膝角: 168, 左髋角: 140 } },
+      { label: '去程中', tMs: 450, angles: { 左膝角: 130, 右膝角: 128, 左髋角: 110 } },
+      { label: '极值点', tMs: 900, angles: { 左膝角: 80, 右膝角: 78, 左髋角: 70 } },
+      { label: '回程中', tMs: 1350, angles: { 左膝角: 120, 右膝角: 118, 左髋角: 105 } },
+      { label: '结束', tMs: 1800, angles: { 左膝角: 170, 右膝角: 168, 左髋角: 140 } },
+    ],
+    stats: {
+      rangeOfMotion: 90,
+      bottomStallMs: 200,
+      eccentricMs: 900,
+      concentricMs: 900,
+      asymmetry: 12,
+    },
+    ruleFlags: [],
+  };
+  const text = serializeRep(rep, '下蹲深度、膝盖轨迹');
+  // 中文约 0.6 token/字，控制在 600 字符内
+  assertEqual(text.length < 600, true, `序列化后应小于 600 字符，实际 ${text.length}`);
 });
 
 /* ------------------------------------------------------------------ */

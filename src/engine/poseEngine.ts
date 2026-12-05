@@ -35,6 +35,9 @@ import { ShrugMonitor } from './shrugMonitor';
 import { CalibrationEngine, applyCalibration } from './calibrationEngine';
 import { categorize, CATEGORY_META, sortByPriority, summarize } from './errorTaxonomy';
 import { decideCue, inferFatigue, inferPhase, CueTracker } from './cueSelector';
+import { RepBuffer } from './repAnalyzer';
+import { judgeRep, JudgeScheduler } from './llmJudge';
+import type { JudgeConfig, JudgeResult } from './llmJudge';
 import type { CategorizedViolation } from './errorTaxonomy';
 import { ScoringEngine } from './scoringEngine';
 import { LandmarkSmoother } from './smoother';
@@ -85,6 +88,27 @@ export class PoseEngine {
   private lastSummary: import('./errorTaxonomy').ErrorSummary | null = null;
   /** 是否启用自校准（可由设置关闭） */
   private calibrationEnabled = true;
+
+  /*
+   * ============ L2 层：大模型实时判定 ============
+   *
+   * 规则引擎逐帧跑（L1），每次动作完成时把压缩后的轨迹交给大模型（L2）。
+   *
+   * 为什么必须分层：摄像头 30fps = 每帧 33ms，而大模型一次调用
+   * 300-2000ms，慢 10-60 倍，逐帧调用物理上不可能。
+   *
+   * 每次动作调一次（约 2 秒一次），延迟人感觉不到，
+   * 但模型能看到完整轨迹，做语义判断。
+   */
+  private repBuffer: RepBuffer | null = null;
+  private judgeScheduler = new JudgeScheduler();
+  private judgeConfig: JudgeConfig | null = null;
+  /** 最近一次大模型判定结果 */
+  private lastJudge: JudgeResult | null = null;
+  /** 大模型判定回调（供 UI 展示） */
+  private judgeCallback: ((r: JudgeResult) => void) | null = null;
+  /** 是否正在等大模型返回 */
+  private judgeInFlight = false;
   /** 形态监控用的主导关节三点，初始化时从规则推断 */
   private shapeTriple: { a: number; b: number; c: number } | null = null;
   private renderer: CanvasRenderer;
@@ -213,6 +237,9 @@ export class PoseEngine {
     this.tempo?.reset();
     this.shape?.reset();
     this.sway.reset();
+    this.repBuffer?.reset();
+    this.judgeScheduler.reset();
+    this.lastJudge = null;
     this.shrug.reset();
     this.ruleEngine?.resetDirection();
   }
@@ -510,6 +537,14 @@ export class PoseEngine {
     const violations = this.ruleEngine.evaluate(landmarks, state.phase, now);
 
     /*
+     * 推入轨迹缓冲：给大模型准备数据。
+     * 用平滑后的关键点（模型看的是整体趋势，不需要原始噪声）。
+     */
+    if (this.repBuffer) {
+      this.repBuffer.push(landmarks, now);
+    }
+
+    /*
      * 合并本帧由 pushPostureMonitors 产生的摇晃/耸肩违规。
      * 它们必须进 violations 数组，否则：
      *   - 界面文字区（读 lastFeedback）看不到
@@ -626,6 +661,17 @@ export class PoseEngine {
       if (tempoVerdict) {
         this.feedback.speak(tempoVerdict.message, now);
       }
+
+      /*
+       * ============ L2：大模型判定 ============
+       *
+       * 动作刚完成，把这次轨迹交给大模型做语义判断。
+       * 异步执行，不阻塞渲染；结果通过 judgeCallback 推给 UI。
+       *
+       * 失败静默：没配 key / 超时 / 网络断 → 什么都不做，
+       * 规则引擎的结果照常工作。
+       */
+      this.triggerJudge(state.repCount, record.violations);
     }
 
     // 语音反馈：只播报通过话术过滤后的（按优先级排序）
@@ -905,5 +951,112 @@ export class PoseEngine {
     }
     const adjusted = applyCalibration(this.config.rules, profile);
     this.ruleEngine.setRules(adjusted);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* L2 层：大模型实时判定                                               */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * 配置大模型判定。
+   *
+   * @param cfg 模型配置；传 null 关闭 AI 判定
+   */
+  setJudgeConfig(cfg: JudgeConfig | null): void {
+    this.judgeConfig = cfg;
+    if (cfg && this.config && !this.repBuffer) {
+      this.repBuffer = new RepBuffer(this.config.id, this.config.name);
+    }
+    if (!cfg) {
+      this.repBuffer = null;
+      this.lastJudge = null;
+    }
+  }
+
+  /** 注册大模型判定结果回调 */
+  onJudge(cb: ((r: JudgeResult) => void) | null): void {
+    this.judgeCallback = cb;
+  }
+
+  /** 最近一次大模型判定 */
+  getLastJudge(): JudgeResult | null {
+    return this.lastJudge;
+  }
+
+  /**
+   * 触发一次大模型判定（动作完成时调用）。
+   *
+   * 异步执行，不阻塞主循环。失败静默降级。
+   */
+  private triggerJudge(
+    repIndex: number,
+    ruleViolations: RuleViolation[],
+  ): void {
+    // 没配置、没缓冲、或上一次还没返回 → 跳过
+    if (!this.judgeConfig || !this.repBuffer || this.judgeInFlight) {
+      return;
+    }
+    // 频率控制：一直很干净就降低调用频率，省钱
+    if (!this.judgeScheduler.shouldJudge()) {
+      this.repBuffer.reset();
+      return;
+    }
+    if (!this.repBuffer.hasEnough()) {
+      this.repBuffer.reset();
+      return;
+    }
+
+    const flags = ruleViolations.map((v) => ({
+      ruleId: v.ruleId,
+      label: v.label ?? v.ruleId,
+      message: v.message,
+    }));
+    const compressed = this.repBuffer.finish(flags);
+    this.repBuffer.reset();
+
+    if (!compressed) {
+      return;
+    }
+    compressed.repIndex = repIndex;
+
+    const focus = this.repBuffer.getFocus();
+    const cfg = this.judgeConfig;
+    this.judgeInFlight = true;
+
+    // 异步调用，不 await —— 训练主循环不能等网络
+    void judgeRep(compressed, focus, cfg)
+      .then((result) => {
+        this.judgeScheduler.record(result);
+        if (!result) {
+          return;
+        }
+        this.lastJudge = result;
+
+        /*
+         * 只有模型认为有问题时才播报。
+         * 模型说「没问题」但规则报了 —— 相信模型（规则可能误报）。
+         */
+        if (result.hasIssue && result.issues.length > 0) {
+          const first = result.issues[0];
+          const text = first.advice || first.detail || result.summary;
+          if (text) {
+            this.feedback.speak(text, performance.now());
+          }
+        }
+
+        if (this.judgeCallback) {
+          try {
+            this.judgeCallback(result);
+          } catch (err) {
+            console.warn('[PoseEngine] 大模型回调异常', err);
+          }
+        }
+      })
+      .catch(() => {
+        // 完全静默：AI 挂了不能影响训练
+      })
+      .finally(() => {
+        this.judgeInFlight = false;
+      });
   }
 }
