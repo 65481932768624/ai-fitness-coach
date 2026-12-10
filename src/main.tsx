@@ -3,7 +3,11 @@ import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { initGlobalAudioUnlock } from './engine/audioCuePlayer';
 import './index.css';
+
+// 全局首触解锁 Web Audio 上下文（覆盖微信内置浏览器与 iOS Safari）
+initGlobalAudioUnlock();
 
 /*
  * ============ 为什么用 HashRouter 而不是 BrowserRouter ============

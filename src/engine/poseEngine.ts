@@ -887,9 +887,17 @@ export class PoseEngine {
     }
     const displayFeedback = feedbackText ?? (now <= this.stickyFeedbackUntilMs ? this.stickyFeedbackText : null);
 
-    // 绘制
+    // 绘制（传入真实视频流分辨率与 cover 模式，保证手机竖屏骨架与人体像素级对齐）
     // 画布仍然画出所有违规（用户要看到全部问题），只是语音有取舍
-    this.renderer.render(landmarks, violations, this.config);
+    const videoInfo =
+      this.video && this.video.videoWidth > 0 && this.video.videoHeight > 0
+        ? {
+            videoWidth: this.video.videoWidth,
+            videoHeight: this.video.videoHeight,
+            fitMode: 'cover' as const,
+          }
+        : undefined;
+    this.renderer.render(landmarks, violations, this.config, videoInfo);
 
     this.emitSnapshot({
       detected: true,
@@ -949,7 +957,15 @@ export class PoseEngine {
     }
     const coached = this.deliverCoaching(spoken, now);
     const feedbackText = spoken ?? coached;
-    this.renderer.render(landmarks, violations, this.config);
+    const holdVideoInfo =
+      this.video && this.video.videoWidth > 0 && this.video.videoHeight > 0
+        ? {
+            videoWidth: this.video.videoWidth,
+            videoHeight: this.video.videoHeight,
+            fitMode: 'cover' as const,
+          }
+        : undefined;
+    this.renderer.render(landmarks, violations, this.config, holdVideoInfo);
 
     this.emitSnapshot({
       detected: true,

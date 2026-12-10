@@ -1,12 +1,14 @@
 /**
  * CameraView —— 视频 + 骨架 canvas 叠加容器。
  *
- * v4：参考稿里视频框是一块"通电的深色玻璃"——深墨绿底 + 边缘一圈青绿辉光。
- * 做法：外层一条极淡的青绿光晕（blur），内层 1px 青绿描边 + 顶部内高光，
- * 画面本身仍是纯深色承载，所以白色玻璃 HUD 在上面始终读得清。
+ * 移动端竖屏自适应：
+ * - 自动读取摄像头真实分辨率比例（videoWidth / videoHeight）；
+ * - 手机竖屏流（9:16 / 3:4）自动切换大尺寸竖屏画框，彻底消除左右黑边；
+ * - 视频采用 object-cover 铺满画框，并与 CanvasRenderer 共享同口径 cover 投影矩阵，
+ *   保证横竖屏、任意比例下 33 个关节点与人体像素级对齐。
  */
 
-import type { RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { SkeletonCanvas } from './SkeletonCanvas';
 
 export interface CameraViewProps {
@@ -14,23 +16,18 @@ export interface CameraViewProps {
   videoRef: RefObject<HTMLVideoElement>;
   /** canvas ref */
   canvasRef: RefObject<HTMLCanvasElement>;
-  /** 画布渲染分辨率宽（px），默认 1280 */
+  /** 画布基准宽度（px），默认 1280（竖屏时自动取 720 降低移动端开销） */
   renderWidth?: number;
-  /** 画布渲染分辨率高（px），默认 720 */
+  /** 画布最小高度（px），默认 720 */
   renderHeight?: number;
   /**
-   * 画面框宽高比。默认 4/3，比 16/9 更高，方便看全身。
-   *
-   * 视频与 canvas 都用 object-contain：容器比例和画面比例不一致时
-   * 按比例留边而不是裁切，保证骨架不会和画面对错位。
+   * 桌面横屏默认画面框宽高比（默认 4/3）。
+   * 检测到手机竖屏摄像头流时会自动切换为竖屏比例，不留黑边。
    */
   aspectRatio?: number;
   /**
    * 画面是否水平镜像。
-   *
-   * 前置摄像头镜像更符合「照镜子」，后置摄像头必须不镜像，
-   * 否则用户看到的左右与实际相反。视频与骨架 canvas 必须用同一个值，
-   * 否则骨架会跟画面错位。
+   * 视频与骨架 canvas 必须用同一个值，否则骨架会跟画面左右反转。
    */
   mirrored?: boolean;
   /** 叠加层内容（HUD / 状态提示） */
@@ -47,13 +44,43 @@ export function CameraView({
   overlay,
 }: CameraViewProps): JSX.Element {
   const flip = mirrored ? 'scaleX(-1)' : undefined;
+  const [streamAspect, setStreamAspect] = useState<number | null>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      return 3 / 4;
+    }
+    return null;
+  });
 
-  /*
-   * canvas 的内部像素比例必须和容器一致，否则骨架会被 CSS 拉伸变形。
-   * 保持宽度 1280，按容器比例反推高度；同时不低于 720，避免分辨率下降。
-   */
-  const canvasWidth = renderWidth;
-  const canvasHeight = Math.max(renderHeight, Math.round(renderWidth / aspectRatio));
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+    const syncAspect = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setStreamAspect(video.videoWidth / video.videoHeight);
+      }
+    };
+    syncAspect();
+    video.addEventListener('loadedmetadata', syncAspect);
+    video.addEventListener('resize', syncAspect);
+    return () => {
+      video.removeEventListener('loadedmetadata', syncAspect);
+      video.removeEventListener('resize', syncAspect);
+    };
+  }, [videoRef]);
+
+  // 竖屏摄像头流（ar < 0.95）自动使用大画幅竖屏框（0.62~0.80），铺满手机屏且不留黑边；
+  // 桌面横屏流保持 aspectRatio（默认 4/3）。
+  const isPortraitStream = streamAspect !== null && streamAspect < 0.95;
+  const effectiveAspect = isPortraitStream
+    ? Math.max(0.62, Math.min(0.8, streamAspect))
+    : aspectRatio;
+
+  const canvasWidth = isPortraitStream ? Math.min(renderWidth, 720) : renderWidth;
+  const canvasHeight = isPortraitStream
+    ? Math.round(canvasWidth / effectiveAspect)
+    : Math.max(renderHeight, Math.round(canvasWidth / effectiveAspect));
 
   return (
     <div className="relative">
@@ -62,11 +89,14 @@ export function CameraView({
 
       <div
         className="relative w-full overflow-hidden rounded-panel border border-aqua/35 bg-deep-800 shadow-frame"
-        style={{ aspectRatio: String(aspectRatio) }}
+        style={{
+          aspectRatio: String(effectiveAspect),
+          maxHeight: isPortraitStream ? '74vh' : undefined,
+        }}
       >
         <video
           ref={videoRef}
-          className="absolute inset-0 h-full w-full object-contain"
+          className="absolute inset-0 h-full w-full object-cover"
           style={{ transform: flip }}
           playsInline
           muted

@@ -21,8 +21,8 @@ export interface LayoutProps {
 /** 顶栏导航项 */
 function navClass({ isActive }: { isActive: boolean }): string {
   return [
-    'rounded-full px-3.5 py-1.5 text-[13px] transition-colors',
-    isActive ? 'bg-white font-medium text-deep' : 'text-white/60 hover:text-white',
+    'shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11.5px] transition-colors sm:px-3.5 sm:py-1.5 sm:text-[13px]',
+    isActive ? 'bg-white font-medium text-deep' : 'text-white/65 hover:text-white',
   ].join(' ');
 }
 
@@ -36,8 +36,8 @@ export function Layout({ children, overlayHeader = false }: LayoutProps): JSX.El
             : 'safe-top sticky top-0 z-40 border-b border-white/[.06] bg-deep/95 backdrop-blur-xl'
         }
       >
-        <div className="relative mx-auto flex h-[64px] w-full max-w-[1180px] items-center justify-between gap-3 px-4 sm:px-8">
-          <Link to="/" className="group flex items-center gap-2.5">
+        <div className="relative mx-auto flex h-[56px] w-full max-w-[1180px] items-center justify-between gap-2 px-3 sm:h-[64px] sm:gap-3 sm:px-8">
+          <Link to="/" className="group flex shrink-0 items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-lime text-deep transition-transform duration-300 group-hover:scale-[1.06]">
               <Activity size={15} strokeWidth={2.4} />
             </span>
@@ -53,7 +53,7 @@ export function Layout({ children, overlayHeader = false }: LayoutProps): JSX.El
 
           <nav
             aria-label="主导航"
-            className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 rounded-full border border-white/[.08] bg-white/[.06] p-1 sm:static sm:translate-x-0 sm:translate-y-0"
+            className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full border border-white/[.08] bg-white/[.06] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <NavLink to="/" end className={navClass}>
               首页

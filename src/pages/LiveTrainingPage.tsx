@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat, Wrench, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat, Volume2, Wrench, XCircle } from 'lucide-react';
 import { CameraView } from '../components/CameraView';
 import { ControlBar } from '../components/ControlBar';
 import { FeedbackBar } from '../components/FeedbackBar';
@@ -23,6 +23,11 @@ import { useCamera } from '../hooks/useCamera';
 import { loadModelTier, saveModelTier, usePoseEngine, type PoseModelTier } from '../hooks/usePoseEngine';
 import { loadConfig as loadLlmConfig } from '../services/coachChat';
 import { isVisionModelName, type JudgeResult } from '../engine/llmJudge';
+import {
+  isGlobalAudioUnlocked,
+  onAudioUnlockChange,
+  unlockGlobalAudio,
+} from '../engine/audioCuePlayer';
 import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
 import { makeSessionId, storage } from '../services/storage';
 import { useSpeech } from '../hooks/useSpeech';
@@ -78,7 +83,14 @@ export function LiveTrainingPage(): JSX.Element {
   const framingReadySinceRef = useRef<number | null>(null);
   const [stickyAlert, setStickyAlert] = useState<{ label: string; message: string } | null>(null);
   const stickyAlertTimerRef = useRef<number | null>(null);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isGlobalAudioUnlocked());
   const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
+
+  // 订阅全局 Web Audio 解锁状态（微信/iOS 需手势解锁后才会发声）
+  useEffect(() => {
+    setAudioUnlocked(isGlobalAudioUnlocked());
+    return onAudioUnlockChange((unlocked) => setAudioUnlocked(unlocked));
+  }, []);
 
   // 手机端训练常亮锁屏保护 + 首次触屏自动解锁预录语音上下文
   useEffect(() => {
@@ -414,7 +426,7 @@ export function LiveTrainingPage(): JSX.Element {
 
   return (
     <Layout>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2 sm:mb-6 sm:gap-4">
         <div>
           <button
             type="button"
@@ -424,8 +436,8 @@ export function LiveTrainingPage(): JSX.Element {
             <ArrowLeft size={12} strokeWidth={2.2} />
             返回动作库
           </button>
-          <h1 className="display mt-3 text-[28px] leading-tight sm:text-[34px]">{config.name}</h1>
-          <p className="mt-1.5 text-[11.5px] text-ink-400">
+          <h1 className="display mt-1.5 text-[24px] leading-tight sm:mt-3 sm:text-[34px]">{config.name}</h1>
+          <p className="mt-1 text-[11px] text-ink-400 sm:mt-1.5 sm:text-[11.5px]">
             {config.nameEn} · {MODE_TEXT[config.mode]} · 难度 {config.difficulty}/3
           </p>
         </div>
@@ -493,9 +505,9 @@ export function LiveTrainingPage(): JSX.Element {
                     </div>
                   </div>
                 ) : null}
-                {/* 3D 感知与 L1 模板匹配状态徽章 */}
-                {engine.snapshot.detected && (
-                  <div className="pointer-events-none absolute right-3 top-3 flex flex-wrap justify-end gap-1.5">
+                {/* 3D 感知与 L1 模板匹配状态徽章（固定左下角，避免遮挡右上角评分卡片） */}
+                {engine.snapshot.detected && framingDismissed && (
+                  <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-1.5">
                     {engine.snapshot.is3D ? (
                       <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-medium text-lime backdrop-blur-sm">
                         3D 空间姿态
@@ -508,6 +520,23 @@ export function LiveTrainingPage(): JSX.Element {
                     ) : null}
                   </div>
                 )}
+                {/* 微信 / 手机端未解锁音频时的明显一键开启语音按钮 */}
+                {engine.isRunning && !audioUnlocked && speech.settings.enabled ? (
+                  <div className="absolute inset-x-0 bottom-12 z-30 flex justify-center sm:bottom-14">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unlockGlobalAudio();
+                        setAudioUnlocked(true);
+                        engine.engineRef.current?.announceFramingReady();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-lime/60 bg-deep/90 px-4 py-2 text-[12.5px] font-semibold text-lime shadow-[0_6px_20px_rgba(0,0,0,0.55)] backdrop-blur-md active:scale-95"
+                    >
+                      <Volume2 size={15} strokeWidth={2.4} />
+                      点一下开启语音播报
+                    </button>
+                  </div>
+                ) : null}
                 {/*
                   * AI 判定面板（L2 层）。
                   */}

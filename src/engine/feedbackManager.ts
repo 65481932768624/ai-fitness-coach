@@ -12,7 +12,7 @@
 
 import { FEEDBACK_MIN_INTERVAL_MS } from '../constants/config';
 import type { RuleViolation } from '../types/training';
-import { AudioCuePlayer, type ToneKind } from './audioCuePlayer';
+import { AudioCuePlayer, isWeChatBrowser, type ToneKind } from './audioCuePlayer';
 
 export class FeedbackManager {
   private minIntervalMs: number;
@@ -117,10 +117,18 @@ export class FeedbackManager {
       }
 
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        return false;
+        // 无 speechSynthesis 环境（部分手机 WebView）至少发出警示短音
+        this.cuePlayer.playTone('fault', this.volume);
+        this.lastSpokenAt.set(text, timestampMs);
+        this.lastText = text;
+        this.pruneMap(timestampMs);
+        return true;
       }
 
-      // 动态长文案回退 Web Speech API，避免队列堆积仅保留最新一条
+      // 动态长文案回退 Web Speech API；微信 Android X5 下 TTS 常静默，同步补一记短提示音
+      if (isWeChatBrowser()) {
+        this.cuePlayer.playTone('fault', this.volume);
+      }
       this.cuePlayer.stop();
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);

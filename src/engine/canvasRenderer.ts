@@ -2,9 +2,11 @@
  * CanvasRenderer —— 骨架绘制（HTML Canvas 2D）。
  *
  * 绘制内容：
+ * - 按与 CSS `object-cover` / `object-contain` 严格一致的投影矩阵映射归一化坐标，
+ *   消除手机竖屏/桌面横屏比例不一致导致的骨架偏移拉伸；
  * - 骨架连线（低可见度点连线淡化）；
  * - 关键点圆点；
- * - 违规相关关节标红（按规则依赖的关键点索引）。
+ * - 违规相关关节标红（支持规则关节 + 耸肩双肩标红 + 摇晃躯干标红）。
  */
 
 import { SKELETON_CONNECTIONS } from '../constants/landmarks';
@@ -12,6 +14,15 @@ import { VISIBILITY_THRESHOLD } from '../constants/config';
 import type { ExerciseConfig } from '../types/exercise';
 import type { Landmark } from '../types/pose';
 import type { RuleViolation } from '../types/training';
+
+export interface VideoProjectionInfo {
+  /** 摄像头视频流原始宽（px） */
+  videoWidth: number;
+  /** 摄像头视频流原始高（px） */
+  videoHeight: number;
+  /** 与 <video> CSS 保持一致的裁切/留边模式，默认 'cover' */
+  fitMode?: 'cover' | 'contain';
+}
 
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D | null = null;
@@ -31,8 +42,14 @@ export class CanvasRenderer {
    * @param landmarks 平滑后关键点
    * @param violations 本帧违规（用于关节标红）
    * @param config 当前动作配置（用于解析违规依赖的关键点）
+   * @param videoInfo 原始视频流宽高与适配模式（用于像素级对齐骨架）
    */
-  render(landmarks: Landmark[], violations: RuleViolation[], config: ExerciseConfig): void {
+  render(
+    landmarks: Landmark[],
+    violations: RuleViolation[],
+    config: ExerciseConfig,
+    videoInfo?: VideoProjectionInfo,
+  ): void {
     if (!this.ctx || !this.canvas) {
       return;
     }
@@ -45,12 +62,51 @@ export class CanvasRenderer {
       return;
     }
 
-    // 收集需要标红的关键点索引
+    // 计算与 CSS object-cover / object-contain 完全一致的归一化坐标映射参数
+    let scaleX = 1;
+    let scaleY = 1;
+    if (videoInfo && videoInfo.videoWidth > 0 && videoInfo.videoHeight > 0) {
+      const videoAR = videoInfo.videoWidth / videoInfo.videoHeight;
+      const containerAR =
+        this.canvas.clientWidth > 0 && this.canvas.clientHeight > 0
+          ? this.canvas.clientWidth / this.canvas.clientHeight
+          : width / Math.max(height, 1);
+      const fitMode = videoInfo.fitMode ?? 'cover';
+      if (fitMode === 'cover') {
+        if (videoAR > containerAR) {
+          scaleX = videoAR / containerAR;
+        } else {
+          scaleY = containerAR / videoAR;
+        }
+      } else {
+        if (videoAR > containerAR) {
+          scaleY = containerAR / videoAR;
+        } else {
+          scaleX = videoAR / containerAR;
+        }
+      }
+    }
+
+    const projectX = (nx: number) => (0.5 + (nx - 0.5) * scaleX) * width;
+    const projectY = (ny: number) => (0.5 + (ny - 0.5) * scaleY) * height;
+
+    // 收集需要标红的关键点索引（覆盖规则关节 + 耸肩/摇晃专项预警）
     const highlight = new Set<number>();
     for (const v of violations) {
+      if (v.ruleId === 'shrug') {
+        highlight.add(11);
+        highlight.add(12);
+        continue;
+      }
+      if (v.ruleId === 'sway') {
+        highlight.add(11);
+        highlight.add(12);
+        highlight.add(23);
+        highlight.add(24);
+        continue;
+      }
       const rule = config.rules.find((r) => r.id === v.ruleId);
       if (rule) {
-        // 优先用违规记录里按检测边解析过的索引，单侧动作才标得对
         const t: [number, number, number] = v.triple ?? [
           rule.triple.a,
           rule.triple.b,
@@ -62,10 +118,9 @@ export class CanvasRenderer {
       }
     }
 
-    // 1. 画骨架连线
-    // v4：画面是深色承载，所以骨架回归"白线"——但白线在明亮画面（窗户逆光）里会消失，
-    // 所以先描一层深墨绿的"影子线"再叠白线，任何背景下都能看清。
-    const lineWidth = Math.max(2, width / 320);
+    // 1. 画骨架连线（深墨绿阴影线 + 亮白主线，任何背景下都清晰）
+    const baseSize = Math.min(width, height);
+    const lineWidth = Math.max(2.2, baseSize / 260);
     ctx.lineCap = 'round';
     for (const [i, j] of SKELETON_CONNECTIONS) {
       const p1 = landmarks[i];
@@ -74,46 +129,53 @@ export class CanvasRenderer {
         continue;
       }
       const visible = p1.visibility >= VISIBILITY_THRESHOLD && p2.visibility >= VISIBILITY_THRESHOLD;
-      const x1 = p1.x * width;
-      const y1 = p1.y * height;
-      const x2 = p2.x * width;
-      const y2 = p2.y * height;
+      const x1 = projectX(p1.x);
+      const y1 = projectY(p1.y);
+      const x2 = projectX(p2.x);
+      const y2 = projectY(p2.y);
+      const badEdge = highlight.has(i) && highlight.has(j);
 
       ctx.lineWidth = lineWidth + 2.5;
-      ctx.strokeStyle = visible ? 'rgba(5, 14, 16, 0.42)' : 'rgba(5, 14, 16, 0.16)';
+      ctx.strokeStyle = visible ? 'rgba(5, 14, 16, 0.45)' : 'rgba(5, 14, 16, 0.16)';
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      ctx.lineWidth = lineWidth;
-      ctx.strokeStyle = visible ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = badEdge ? lineWidth + 1.2 : lineWidth;
+      ctx.strokeStyle = badEdge
+        ? 'rgba(255, 107, 107, 0.96)'
+        : visible
+          ? 'rgba(255, 255, 255, 0.94)'
+          : 'rgba(255, 255, 255, 0.22)';
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
     }
 
-    // 2. 画关键点：正常态用青柠（品牌的色只落在关节上），违规关节转红
-    const radius = Math.max(3, width / 220);
+    // 2. 画关键点：正常态用青柠，违规关节转红并加光环
+    const radius = Math.max(3.5, baseSize / 165);
     for (let i = 0; i < landmarks.length; i += 1) {
       const p = landmarks[i];
       if (p.visibility < VISIBILITY_THRESHOLD) {
         continue;
       }
+      const cx = projectX(p.x);
+      const cy = projectY(p.y);
       const isBad = highlight.has(i);
       ctx.beginPath();
-      ctx.arc(p.x * width, p.y * height, isBad ? radius * 1.7 : radius, 0, Math.PI * 2);
-      ctx.fillStyle = isBad ? '#F0857C' : '#C9F26B';
+      ctx.arc(cx, cy, isBad ? radius * 1.75 : radius, 0, Math.PI * 2);
+      ctx.fillStyle = isBad ? '#FF6B6B' : '#C9F26B';
       ctx.fill();
-      ctx.strokeStyle = isBad ? 'rgba(176, 74, 68, 0.9)' : 'rgba(5, 14, 16, 0.35)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = isBad ? 'rgba(185, 28, 28, 0.95)' : 'rgba(5, 14, 16, 0.4)';
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       if (isBad) {
-        ctx.strokeStyle = 'rgba(240, 133, 124, 0.55)';
-        ctx.lineWidth = Math.max(2, width / 260);
+        ctx.strokeStyle = 'rgba(255, 107, 107, 0.6)';
+        ctx.lineWidth = Math.max(2, baseSize / 220);
         ctx.beginPath();
-        ctx.arc(p.x * width, p.y * height, radius * 3, 0, Math.PI * 2);
+        ctx.arc(cx, cy, radius * 3.1, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
