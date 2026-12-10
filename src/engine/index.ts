@@ -3,14 +3,50 @@
  */
 
 export { PoseDetector } from './poseDetector';
-export { LandmarkSmoother } from './smoother';
+export { LandmarkSmoother, OneEuroLandmarkSmoother } from './smoother';
 export {
   calcAngle,
   calcJointAngle,
   calcVerticalAngle,
   calcHorizontalDistance,
   setVideoAspectRatio,
+  getVideoAspectRatio,
 } from './angleCalculator';
+export {
+  calcAngle3D,
+  calcJointAngle3D,
+  calcVerticalAngle3D,
+  calcDist3D,
+  calcKneeValgusRatio,
+  calcKneeValgusRatio2D,
+  calcBilateralAngleDiff,
+  buildBodyFrame,
+  extractUnitBoneVectors,
+  calcShoulderElevation3D,
+} from './pose3d';
+export {
+  SEQ_LEN,
+  FEAT_DIM,
+  PRIORITY_FIVE_IDS,
+  extractFrameFeature,
+  resampleSequence,
+} from './featureExtractor';
+export type { RepSampleRecord } from './featureExtractor';
+export { DtwFormEvaluator } from './dtwEvaluator';
+export type { DtwEvaluation } from './dtwEvaluator';
+export {
+  TinyTemporalClassifier,
+  FormModelClassifier,
+  EXERCISE_FAULT_LABELS,
+  isValidCnnWeights,
+} from './modelClassifier';
+export type {
+  TemporalCnnJsonWeights,
+  ClassifierEvaluation,
+  MlFaultPrediction,
+  FaultLabelSpec,
+} from './modelClassifier';
+export { KeyframeCapturer } from './keyframeCapturer';
 export { ConfidenceGate } from './confidenceGate';
 export { RuleEngine } from './ruleEngine';
 export { RepCounter } from './repCounter';

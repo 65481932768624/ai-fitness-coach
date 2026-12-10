@@ -8,11 +8,39 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CDN_MODEL_PATH, LOCAL_MODEL_PATH, UI_UPDATE_INTERVAL_MS } from '../constants/config';
+import {
+  CDN_FULL_MODEL_PATH,
+  CDN_MODEL_PATH,
+  LOCAL_FULL_MODEL_PATH,
+  LOCAL_MODEL_PATH,
+  STORAGE_MODEL_TIER_KEY,
+  UI_UPDATE_INTERVAL_MS,
+} from '../constants/config';
 import { PoseEngine } from '../engine';
 import { trainingStore } from '../store/trainingStore';
 import type { ExerciseConfig } from '../types/exercise';
 import type { FrameSnapshot, SessionSummary } from '../types/training';
+
+export type PoseModelTier = 'full' | 'lite';
+
+/** 读取姿态模型精度偏好（默认 'full'，3D 关键点显著更稳） */
+export function loadModelTier(): PoseModelTier {
+  try {
+    const v = localStorage.getItem(STORAGE_MODEL_TIER_KEY);
+    return v === 'lite' ? 'lite' : 'full';
+  } catch {
+    return 'full';
+  }
+}
+
+/** 保存姿态模型精度偏好 */
+export function saveModelTier(tier: PoseModelTier): void {
+  try {
+    localStorage.setItem(STORAGE_MODEL_TIER_KEY, tier);
+  } catch {
+    // 隐私模式静默忽略
+  }
+}
 
 export interface UsePoseEngineResult {
   /** 引擎 ref（供 ControlBar 等直接操控语音） */
@@ -97,24 +125,31 @@ export function usePoseEngine(
         setSnapshot(snap);
       });
 
-      try {
-        setError(null);
-        await engine.init(video, canvas, config, LOCAL_MODEL_PATH);
+      const tier = loadModelTier();
+      const candidates =
+        tier === 'full'
+          ? [LOCAL_FULL_MODEL_PATH, CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH, CDN_MODEL_PATH]
+          : [LOCAL_MODEL_PATH, CDN_MODEL_PATH];
+
+      setError(null);
+      let initialized = false;
+      for (const path of candidates) {
+        try {
+          await engine.init(video, canvas, config, path);
+          initialized = true;
+          break;
+        } catch (err) {
+          console.warn(`[usePoseEngine] 模型加载失败 (${path})，尝试下一候选`, err);
+        }
+      }
+
+      if (initialized) {
         setIsReady(true);
         engine.start();
         setIsRunning(true);
-      } catch (initError) {
-        console.warn('[usePoseEngine] 本地模型初始化失败，尝试 CDN 兜底', initError);
-        try {
-          await engine.init(video, canvas, config, CDN_MODEL_PATH);
-          setIsReady(true);
-          engine.start();
-          setIsRunning(true);
-        } catch (cdnError) {
-          console.error('[usePoseEngine] 引擎初始化失败', cdnError);
-          setError('姿态识别模型加载失败，请检查网络或模型文件');
-          setIsReady(false);
-        }
+      } else {
+        setError('姿态识别模型加载失败，请检查网络或模型文件');
+        setIsReady(false);
       }
     },
     [videoRef, canvasRef],

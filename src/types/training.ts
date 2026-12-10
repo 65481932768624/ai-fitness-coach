@@ -107,6 +107,12 @@ export interface FrameSnapshot {
   lastFeedback: string | null;
   /** 本帧违规（供 HUD 标红） */
   violations: RuleViolation[];
+  /** 当前帧是否使用 3D worldLandmarks 进行角度与模型评估 */
+  is3D?: boolean;
+  /** 最近一次动作的 3D DTW 模板匹配度（0-100，仅 5 个核心动作提供） */
+  dtwScore?: number;
+  /** 端侧轻量模型高置信度检出的动作问题标签 */
+  mlAlerts?: string[];
 }
 
 /** 主循环帧回调类型 */

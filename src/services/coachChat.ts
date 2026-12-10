@@ -32,12 +32,32 @@ export interface LlmConfig {
   apiKey: string;
   /** 温度，0-2，健身问答建议 0.3-0.5（要稳，不要发散） */
   temperature?: number;
+  /** 是否在实时训练 L2 阶段发送 2×2 关键帧拼图进行 VLM 视觉纠错 */
+  enableVision?: boolean;
 }
 
 const STORAGE_KEY = 'fitness-coach.llm-config';
 
-/** 常见服务商的预设 */
-export const LLM_PRESETS: { label: string; baseUrl: string; model: string }[] = [
+/** 常见服务商的预设（含 VLM 视觉模型预设） */
+export const LLM_PRESETS: { label: string; baseUrl: string; model: string; vision?: boolean }[] = [
+  {
+    label: '通义千问 VL（视觉）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-vl-plus',
+    vision: true,
+  },
+  {
+    label: '智谱 GLM-4V-Flash（免费视觉）',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4v-flash',
+    vision: true,
+  },
+  {
+    label: 'Gemini 2.5 Flash（视觉）',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-flash',
+    vision: true,
+  },
   { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
   { label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },

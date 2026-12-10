@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Gauge, Repeat, Wrench, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat, Wrench, XCircle } from 'lucide-react';
 import { CameraView } from '../components/CameraView';
 import { ControlBar } from '../components/ControlBar';
 import { FeedbackBar } from '../components/FeedbackBar';
@@ -19,9 +19,11 @@ import { TrainingHUD } from '../components/TrainingHUD';
 import { getExercise, isExerciseId } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 import { useCamera } from '../hooks/useCamera';
-import { usePoseEngine } from '../hooks/usePoseEngine';
+import { loadModelTier, saveModelTier, usePoseEngine, type PoseModelTier } from '../hooks/usePoseEngine';
 import { loadConfig as loadLlmConfig } from '../services/coachChat';
-import type { JudgeResult } from '../engine/llmJudge';
+import { isVisionModelName, type JudgeResult } from '../engine/llmJudge';
+import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
+import { makeSessionId, storage } from '../services/storage';
 import { useSpeech } from '../hooks/useSpeech';
 import { formatDuration, formatPercent } from '../utils/format';
 
@@ -67,6 +69,9 @@ export function LiveTrainingPage(): JSX.Element {
    */
   const [aiEnabled, setAiEnabled] = useState<boolean>(false);
   const [aiResult, setAiResult] = useState<JudgeResult | null>(null);
+  const [modelTier, setModelTier] = useState<PoseModelTier>(() => loadModelTier());
+  const [sampleExportNotice, setSampleExportNotice] = useState<string | null>(null);
+  const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
 
   useEffect(() => {
     const cfg = loadLlmConfig();
@@ -75,12 +80,14 @@ export function LiveTrainingPage(): JSX.Element {
       return;
     }
     if (cfg && cfg.apiKey) {
+      const enableVision = cfg.enableVision ?? isVisionModelName(cfg.model);
       eng.setJudgeConfig({
         baseUrl: cfg.baseUrl,
         model: cfg.model,
         apiKey: cfg.apiKey,
         temperature: 0.2,
-        timeoutMs: 2500,
+        timeoutMs: enableVision ? 5000 : 2500,
+        enableVision,
       });
       eng.onJudge((r: JudgeResult) => setAiResult(r));
       setAiEnabled(true);
@@ -89,6 +96,25 @@ export function LiveTrainingPage(): JSX.Element {
       setAiEnabled(false);
     }
   }, [engine.engineRef, engine.isRunning]);
+
+  // 接入 IndexedDB：训练启动后自动加载历史个人校准档案
+  useEffect(() => {
+    const eng = engine.engineRef.current;
+    if (!eng || !engine.isReady || !config) {
+      return;
+    }
+    const side: 'left' | 'right' = config.side === 'right' ? 'right' : 'left';
+    void storage
+      .getProfile(config.id, side)
+      .then((profile) => {
+        if (profile) {
+          eng.importCalibrationProfile(profile);
+        }
+      })
+      .catch(() => {
+        // 静默降级
+      });
+  }, [engine.engineRef, engine.isReady, config]);
 
   // 计时器（只累计真正在跑的时间）
   useEffect(() => {
@@ -152,14 +178,82 @@ export function LiveTrainingPage(): JSX.Element {
   }, [engine]);
 
   const handleStop = useCallback((): void => {
+    const eng = engine.engineRef.current;
+    if (eng && config) {
+      try {
+        const profile = eng.exportCalibrationProfile();
+        if (profile) {
+          void storage.saveProfile(profile).catch(() => {});
+        }
+      } catch {
+        // 忽略校准档案保存错误
+      }
+    }
     const summary = engine.stop();
     camera.stop();
     if (summary) {
+      try {
+        const violationCounts: Record<string, number> = {};
+        for (const issue of summary.topIssues) {
+          violationCounts[issue.ruleId] = issue.count;
+        }
+        let dominantCategory: string | null = null;
+        if (summary.categoryBreakdown) {
+          let maxC = 0;
+          for (const [k, v] of Object.entries(summary.categoryBreakdown)) {
+            if (v > maxC) {
+              maxC = v;
+              dominantCategory = k;
+            }
+          }
+        }
+        void storage
+          .saveSession({
+            id: makeSessionId(summary.exerciseId),
+            exerciseId: summary.exerciseId,
+            exerciseName: summary.exerciseName,
+            startedAt: Date.now() - summary.durationMs,
+            endedAt: Date.now(),
+            totalReps: summary.totalReps,
+            averageScore: summary.avgScore,
+            passedReps: summary.passReps,
+            violations: violationCounts,
+            dominantCategory,
+            durationMs: summary.durationMs,
+          })
+          .catch(() => {});
+      } catch {
+        // 忽略历史记录写入错误
+      }
       navigate('/result', { state: summary });
     } else {
       navigate('/exercises');
     }
-  }, [engine, camera, navigate]);
+  }, [engine, camera, navigate, config]);
+
+  const handleExportSamples = useCallback((): void => {
+    const samples = engine.engineRef.current?.getRecordedRepSamples() ?? [];
+    if (samples.length === 0 || !config) {
+      setSampleExportNotice('请先完成至少 1 次动作再导出样本');
+      return;
+    }
+    const jsonl = samples.map((s) => JSON.stringify(s)).join('\n') + '\n';
+    const blob = new Blob([jsonl], { type: 'application/x-ndjson;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${config.id}-samples-${Date.now()}.jsonl`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setSampleExportNotice(`已导出 ${samples.length} 条 3D 动作样本`);
+  }, [engine.engineRef, config]);
+
+  const handleChangeModelTier = useCallback((tier: PoseModelTier): void => {
+    setModelTier(tier);
+    saveModelTier(tier);
+  }, []);
 
   const handleToggleSpeech = useCallback((): void => {
     speech.toggleEnabled();
@@ -288,11 +382,23 @@ export function LiveTrainingPage(): JSX.Element {
                   kind={bannerKind}
                   message={bannerMessage}
                 />
+                {/* 3D 感知与 L1 模板匹配状态徽章 */}
+                {engine.snapshot.detected && (
+                  <div className="pointer-events-none absolute right-3 top-3 flex flex-wrap justify-end gap-1.5">
+                    {engine.snapshot.is3D ? (
+                      <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-medium text-lime backdrop-blur-sm">
+                        3D 空间姿态
+                      </span>
+                    ) : null}
+                    {engine.snapshot.dtwScore !== undefined ? (
+                      <span className="rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-sm">
+                        轨迹匹配 {engine.snapshot.dtwScore}%
+                      </span>
+                    ) : null}
+                  </div>
+                )}
                 {/*
                   * AI 判定面板（L2 层）。
-                  *
-                  * 只在配置了大模型后显示。规则引擎逐帧跑（L1），
-                  * 每次动作完成时大模型看完整轨迹给语义判断（L2）。
                   */}
                 {aiEnabled && aiResult ? (
                   <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-black/70 px-3.5 py-2.5 backdrop-blur-sm">
@@ -307,7 +413,7 @@ export function LiveTrainingPage(): JSX.Element {
                         }`}
                       />
                       <span className="text-[10px] font-medium tracking-wide text-white/60">
-                        AI 判定
+                        {aiResult.mode === 'vision' ? 'VLM 视觉判定' : 'AI 轨迹判定'}
                       </span>
                     </div>
                     {aiResult.hasIssue && aiResult.issues.length > 0 ? (
@@ -439,12 +545,23 @@ export function LiveTrainingPage(): JSX.Element {
                           : 'text-ink-400'
                       }`}
                     >
-                      {hit ? `${hit.actualAngle}°` : '正常'}
+                      {hit
+                        ? rule.metric === 'kneeValgusRatio' || rule.metric === 'hDist' || rule.metric === 'vDist'
+                          ? `${hit.actualAngle}%`
+                          : rule.metric === 'bilateralDiff'
+                            ? `差 ${hit.actualAngle}°`
+                            : `${hit.actualAngle}°`
+                        : '正常'}
                     </span>
                   </li>
                 );
               })}
             </ul>
+            {engine.snapshot.mlAlerts && engine.snapshot.mlAlerts.length > 0 && (
+              <div className="mt-2.5 border-t border-line-soft pt-2.5 text-[11.5px] text-warn">
+                模型提示：{engine.snapshot.mlAlerts.join('、')}
+              </div>
+            )}
           </div>
 
           <div className="rounded-card border border-line bg-paper-pure p-5">
@@ -502,6 +619,48 @@ export function LiveTrainingPage(): JSX.Element {
                   : `每 ${cueInterval} 秒念一条要领，纠错优先，念完纠错会顺延。`}
               </p>
             </div>
+
+            {isCoreFive && (
+              <div className="mt-4 border-t border-line-soft pt-3.5">
+                <label className="text-[10px] uppercase tracking-[.14em] text-ink-400">
+                  3D 姿态模型精度
+                </label>
+                <div className="mt-2 flex gap-1.5">
+                  {[
+                    { id: 'full' as const, label: 'Full 高精度' },
+                    { id: 'lite' as const, label: 'Lite 极速' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleChangeModelTier(opt.id)}
+                      className={`flex-1 rounded-lg border py-1.5 text-[11.5px] transition-colors ${
+                        modelTier === opt.id
+                          ? 'border-deep bg-deep text-lime'
+                          : 'border-line bg-paper-soft text-ink-500 hover:border-ink-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[10.5px] leading-relaxed text-ink-400">
+                  Full 模型抗遮挡与 3D 深度更准（重新进入训练生效）；若离线或无本地文件将自动回退 Lite。
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleExportSamples}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-paper-soft px-3 py-2 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-400 hover:bg-white"
+                >
+                  <Download size={13} strokeWidth={2} />
+                  导出 3D 样本（JSONL）
+                </button>
+                {sampleExportNotice && (
+                  <p className="mt-1.5 text-[10.5px] text-ink-500">{sampleExportNotice}</p>
+                )}
+              </div>
+            )}
 
             {camera.devices.length > 0 && (
               <div className="mt-4">

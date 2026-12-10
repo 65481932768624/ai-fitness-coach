@@ -45,9 +45,9 @@
  * 静默退回纯规则判定，不影响训练。AI 是增强，不是依赖。
  */
 
-import type { Landmark } from '../types/pose';
+import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 import { LM } from '../constants/landmarks';
-import { calcJointAngle } from './angleCalculator';
+import { calcJointAngle, calcJointAngle3D } from './angleCalculator';
 
 /** 一次动作的采样节点 */
 export interface RepPhaseSample {
@@ -85,6 +85,16 @@ export interface CompressedRep {
   };
   /** L1 规则引擎本次抓到的候选问题 */
   ruleFlags: Array<{ ruleId: string; label: string; message: string }>;
+  /** 本次轨迹采集的坐标空间（3d=worldLandmarks，2d=归一化兜底） */
+  coordinateSpace?: '3d' | '2d';
+  /** 极值点在动作帧中的占比（0..1），供关键帧拼图锚定 */
+  extremeRatio?: number;
+  /** L1 DTW 3D 模板匹配得分（0-100） */
+  dtwScore?: number;
+  /** L1 DTW 偏离最多的区域 */
+  dtwRegion?: string | null;
+  /** L1 端侧神经网络分类器检出的候选错误 */
+  mlFaults?: Array<{ id: string; label: string; prob: number }>;
 }
 
 /**
@@ -179,7 +189,7 @@ const DEFAULT_SPEC: ExerciseAnalysisSpec = {
  *   const compressed = buf.finish(ruleFlags);
  */
 export class RepBuffer {
-  private frames: Array<{ lm: Landmark[]; t: number }> = [];
+  private frames: Array<{ lm: Landmark[]; world?: Landmark[]; t: number }> = [];
   private startMs = 0;
   private readonly spec: ExerciseAnalysisSpec;
 
@@ -190,13 +200,14 @@ export class RepBuffer {
     this.spec = ANALYSIS_SPECS[exerciseId] ?? DEFAULT_SPEC;
   }
 
-  /** 推入一帧 */
-  push(landmarks: Landmark[], nowMs: number): void {
+  /** 推入一帧（优先附带 3D worldLandmarks） */
+  push(landmarks: Landmark[], nowMs: number, worldLandmarks?: Landmark[]): void {
     if (this.frames.length === 0) {
       this.startMs = nowMs;
     }
+    const world = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
     // 只保留最近 180 帧（约 6 秒），防止内存膨胀
-    this.frames.push({ lm: landmarks, t: nowMs });
+    this.frames.push({ lm: landmarks, world, t: nowMs });
     if (this.frames.length > 180) {
       this.frames.shift();
     }
@@ -223,19 +234,28 @@ export class RepBuffer {
       return null;
     }
 
-    // 1. 逐帧算所有关心的角度
+    // 1. 逐帧算所有关心的角度（优先用 3D worldLandmarks）
+    let framesWith3D = 0;
     const series: Array<{ t: number; angles: Record<string, number> }> = [];
     for (const f of this.frames) {
+      const use3D = !!f.world;
+      if (use3D) framesWith3D += 1;
       const angles: Record<string, number> = {};
       for (const spec of this.spec.angles) {
-        angles[spec.name] = Math.round(calcJointAngle(f.lm, {
+        const triple = {
           a: spec.triple[0],
           b: spec.triple[1],
           c: spec.triple[2],
-        }));
+        };
+        const rawAngle = use3D && f.world
+          ? calcJointAngle3D(f.world, triple)
+          : calcJointAngle(f.lm, triple);
+        angles[spec.name] = Math.round(rawAngle);
       }
       series.push({ t: f.t - this.startMs, angles });
     }
+    const coordinateSpace: '3d' | '2d' =
+      framesWith3D >= Math.ceil(this.frames.length * 0.5) ? '3d' : '2d';
 
     /*
      * 2. 找极值点。
@@ -335,6 +355,8 @@ export class RepBuffer {
         asymmetry,
       },
       ruleFlags,
+      coordinateSpace,
+      extremeRatio: n > 1 ? extremeIdx / (n - 1) : 0.5,
     };
   }
 
@@ -368,6 +390,14 @@ export function serializeRep(rep: CompressedRep, focus: string): string {
   lines.push(`  离心 ${rep.stats.eccentricMs}ms / 向心 ${rep.stats.concentricMs}ms`);
   if (rep.stats.asymmetry !== null) {
     lines.push(`  左右最大差值 ${rep.stats.asymmetry}°`);
+  }
+  if (rep.dtwScore !== undefined) {
+    const region = rep.dtwRegion ? `（偏离：${rep.dtwRegion}）` : '';
+    lines.push(`  3D模板匹配度 ${rep.dtwScore}分${region}`);
+  }
+  if (rep.mlFaults && rep.mlFaults.length > 0) {
+    const mlText = rep.mlFaults.map((m) => `${m.label}(${Math.round(m.prob * 100)}%)`).join('、');
+    lines.push(`  端侧模型提示：${mlText}`);
   }
   lines.push('');
   lines.push(`这个动作要关注：${focus}`);

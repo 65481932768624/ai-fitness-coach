@@ -57,6 +57,8 @@ export interface JudgeResult {
   summary: string;
   /** 这次判定是否来自缓存/降级 */
   degraded?: boolean;
+  /** 判定模式（VLM 视觉关键帧 vs 纯文本轨迹） */
+  mode?: 'vision' | 'text';
 }
 
 /** 判定器配置 */
@@ -69,9 +71,31 @@ export interface JudgeConfig {
   apiKey: string;
   /** 温度，判定任务要稳定，建议 0.1-0.3 */
   temperature?: number;
-  /** 超时 ms，默认 2500 */
+  /** 超时 ms，纯文本默认 2500，视觉默认 5000 */
   timeoutMs?: number;
+  /** 是否开启 VLM 关键帧拼图直判 */
+  enableVision?: boolean;
 }
+
+/** 判断模型名称是否为支持图像输入的视觉大模型 */
+export function isVisionModelName(model: string): boolean {
+  const m = model.toLowerCase();
+  return /vl|4v|vision|gemini|gpt-4o|gpt-4\.1|claude|doubao|qwen2\.5-vl|qwen-vl/.test(m);
+}
+
+/** 针对 5 个核心动作的 VLM 视觉重点核查清单 */
+export const EXERCISE_VISION_RUBRICS: Record<string, string> = {
+  'barbell-squat':
+    '视觉重点看拼图第2/3格：1) 脚跟是否离开地面；2) 下蹲最低点是否明显弓背或骨盆后倾（屁股眨眼）；3) 膝盖是否向内塌陷内扣；4) 大腿是否蹲到接近平行地面；5) 杠铃或重心是否严重偏离足中。',
+  'db-curl':
+    '视觉重点看拼图第2/3/4格：1) 大臂是否明显往前甩动抬起（肘前移借力）；2) 身体是否后仰甩腰借力；3) 顶峰弯举是否到位、底端是否接近伸直；4) 双侧手臂是否明显一高一低。',
+  'db-lateral-raise':
+    '视觉重点看拼图第2/3格：1) 是否明显耸肩（斜方肌代偿）；2) 躯干是否前后甩动借力；3) 手腕位置是否高于手肘或手臂直臂锁死；4) 是否抬到接近肩高。',
+  benchpress:
+    '视觉重点看拼图第2/3格：1) 大臂是否外展接近 90° 夹角过大；2) 推起时是否耸肩送肩；3) 下放是否接近下胸位置；4) 杠铃两端是否明显左右倾斜。',
+  'wide-pulldown':
+    '视觉重点看拼图第2/3格：1) 是否明显耸肩缩脖子；2) 身体是否大幅度后仰靠体重拽；3) 是否拉到上胸位置；4) 双手是否一侧拉得更低明显歪斜。',
+};
 
 const SYSTEM_PROMPT = `你是一位有十年经验的健身教练，正在观察学员的实时训练。
 
@@ -101,24 +125,18 @@ severity 判定：
 - "warn"：影响训练效果（幅度不够、节奏失控、左右不均）
 - "none"：动作没问题`;
 
-/**
- * 调用大模型判定一次动作。
- *
- * @param rep 压缩后的动作轨迹
- * @param focus 这个动作该关注什么
- * @param cfg 模型配置
- * @returns 判定结果；失败时返回 null（调用方应退回规则）
- */
-export async function judgeRep(
-  rep: CompressedRep,
-  focus: string,
-  cfg: JudgeConfig,
-): Promise<JudgeResult | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 2500);
+const VISION_EXTRA_PROMPT = `
+若附带 2×2 动作关键帧拼图（1.起始 2.去程 3.极值 4.回程），请优先以画面真实人体姿态为准核查规则难以测准的问题（如耸肩、弓背、脚跟离地、甩腰借力、杠铃歪斜），再结合 3D 角度数据交叉确认。如果画面遮挡看不清，切勿凭空猜测，遵守「宁可放过，不可错杀」。`;
 
+async function requestCompletion(
+  url: string,
+  cfg: JudgeConfig,
+  messages: unknown[],
+  timeoutMs: number,
+): Promise<{ status: number; content: string | null }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -127,38 +145,85 @@ export async function judgeRep(
       },
       body: JSON.stringify({
         model: cfg.model,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: serializeRep(rep, focus) },
-        ],
+        messages,
         temperature: cfg.temperature ?? 0.2,
         max_tokens: 300,
-        // 强制 JSON 输出（支持的模型会遵守，不支持的会忽略）
         response_format: { type: 'json_object' },
         stream: false,
       }),
       signal: controller.signal,
     });
-
     if (!res.ok) {
-      return null;
+      return { status: res.status, content: null };
     }
-
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) {
-      return null;
-    }
-
-    return parseJudgeResult(content);
+    return { status: res.status, content: data.choices?.[0]?.message?.content ?? null };
   } catch {
-    // 超时、网络断、JSON 解析失败 —— 全部静默降级
-    return null;
+    return { status: 0, content: null };
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * 调用大模型判定一次动作（支持 VLM 视觉拼图直判，并在不支持图片的模型上自动降级为纯文本）。
+ *
+ * @param rep 压缩后的动作轨迹
+ * @param focus 这个动作该关注什么
+ * @param cfg 模型配置
+ * @param keyframeDataUrl 可选 2×2 关键帧 JPEG DataURL
+ * @returns 判定结果；失败时返回 null（调用方应退回规则）
+ */
+export async function judgeRep(
+  rep: CompressedRep,
+  focus: string,
+  cfg: JudgeConfig,
+  keyframeDataUrl?: string | null,
+): Promise<JudgeResult | null> {
+  const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+  const rubric = EXERCISE_VISION_RUBRICS[rep.exerciseId];
+  const repText = serializeRep(rep, focus) + (rubric ? `\n视觉核查重点：${rubric}` : '');
+
+  const wantVision = Boolean(
+    keyframeDataUrl && (cfg.enableVision ?? isVisionModelName(cfg.model)),
+  );
+
+  if (wantVision && keyframeDataUrl) {
+    const visionMsgs = [
+      { role: 'system', content: `${SYSTEM_PROMPT}${VISION_EXTRA_PROMPT}` },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: repText },
+          { type: 'image_url', image_url: { url: keyframeDataUrl, detail: 'low' } },
+        ],
+      },
+    ];
+    const res = await requestCompletion(url, cfg, visionMsgs, cfg.timeoutMs ?? 5000);
+    if (res.content) {
+      const parsed = parseJudgeResult(res.content);
+      if (parsed) {
+        return { ...parsed, mode: 'vision' };
+      }
+    }
+    // 400/422 通常表示所选模型不支持 image_url，自动降级纯文本再判一次
+    if (res.status !== 400 && res.status !== 422) {
+      return null;
+    }
+  }
+
+  const textMsgs = [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: repText },
+  ];
+  const textRes = await requestCompletion(url, cfg, textMsgs, cfg.timeoutMs ?? 2500);
+  if (!textRes.content) {
+    return null;
+  }
+  const parsed = parseJudgeResult(textRes.content);
+  return parsed ? { ...parsed, mode: 'text' } : null;
 }
 
 /**

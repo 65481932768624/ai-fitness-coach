@@ -30,6 +30,7 @@ import {
   type ChatMessage, type LlmConfig,
 } from '../services/coachChat';
 import { kbStats } from '../services/coachRag';
+import { isVisionModelName } from '../engine/llmJudge';
 
 /** 展示用的消息 */
 interface DisplayMessage {
@@ -64,6 +65,9 @@ export function CoachChatPage(): JSX.Element {
   const [formUrl, setFormUrl] = useState(config?.baseUrl ?? LLM_PRESETS[0].baseUrl);
   const [formModel, setFormModel] = useState(config?.model ?? LLM_PRESETS[0].model);
   const [formKey, setFormKey] = useState(config?.apiKey ?? '');
+  const [formVision, setFormVision] = useState<boolean>(
+    config?.enableVision ?? isVisionModelName(config?.model ?? LLM_PRESETS[0].model),
+  );
 
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -79,6 +83,7 @@ export function CoachChatPage(): JSX.Element {
       model: formModel.trim(),
       apiKey: formKey.trim(),
       temperature: 0.4,
+      enableVision: formVision,
     };
     if (!cfg.baseUrl || !cfg.model) {
       setError('接口地址和模型名不能为空');
@@ -88,7 +93,7 @@ export function CoachChatPage(): JSX.Element {
     setConfig(cfg);
     setShowSettings(false);
     setError(null);
-  }, [formUrl, formModel, formKey]);
+  }, [formUrl, formModel, formKey, formVision]);
 
   const handleClearConfig = useCallback(() => {
     clearConfig();
@@ -99,6 +104,7 @@ export function CoachChatPage(): JSX.Element {
   const handlePreset = useCallback((p: (typeof LLM_PRESETS)[number]) => {
     setFormUrl(p.baseUrl);
     setFormModel(p.model);
+    setFormVision(Boolean(p.vision) || isVisionModelName(p.model));
   }, []);
 
   const send = useCallback(
@@ -276,6 +282,15 @@ export function CoachChatPage(): JSX.Element {
                   placeholder="sk-..."
                   className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] outline-none focus:border-ink-400"
                 />
+              </label>
+              <label className="flex items-center gap-2 pt-1 text-[12px] text-ink-700">
+                <input
+                  type="checkbox"
+                  checked={formVision}
+                  onChange={(e) => setFormVision(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-line accent-ink-900"
+                />
+                <span>训练时启用 VLM 视觉关键帧纠错（需模型支持图片输入，如 Qwen-VL / GLM-4V）</span>
               </label>
             </div>
 

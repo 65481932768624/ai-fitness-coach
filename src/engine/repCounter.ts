@@ -9,11 +9,11 @@
  * 不硬编码任何动作参数。
  */
 
-import { calcJointAngle } from './angleCalculator';
+import { calcJointAngle, calcJointAngle3D } from './angleCalculator';
 import { ConfidenceGate } from './confidenceGate';
 import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
 import type { CounterSide, ExercisePhase, RepCounterConfig, RepCounterState } from '../types/exercise';
-import type { Landmark } from '../types/pose';
+import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 
 const DEFAULT_MIN_INTERVAL_MS = 800;
 
@@ -49,12 +49,13 @@ export class RepCounter {
 
   /**
    * 每帧更新状态机。
-   * @param landmarks 平滑后关键点
+   * @param landmarks 平滑后关键点（2D 归一化）
    * @param timestampMs 时间戳（ms）
+   * @param worldLandmarks 可选 3D 米制关键点（存在时优先用于阶段夹角判定）
    * @returns 计数状态
    */
-  update(landmarks: Landmark[], timestampMs: number): RepCounterState {
-    const nextPhase = this.detectPhase(landmarks);
+  update(landmarks: Landmark[], timestampMs: number, worldLandmarks?: Landmark[]): RepCounterState {
+    const nextPhase = this.detectPhase(landmarks, worldLandmarks);
     let repJustCompleted = false;
 
     if (nextPhase !== null) {
@@ -96,18 +97,21 @@ export class RepCounter {
   }
 
   /** 根据当前角度匹配阶段（返回阶段名或 null） */
-  private detectPhase(landmarks: Landmark[]): ExercisePhase | null {
+  private detectPhase(landmarks: Landmark[], worldLandmarks?: Landmark[]): ExercisePhase | null {
     // auto 模式下先按可见度定边，避免单侧动作读到静止的另一侧
     if (this.sideMode === 'auto') {
       this.side = this.selector.resolve(landmarks);
     }
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
     // 按 phases 顺序检查，取第一个匹配的阶段
     for (const def of this.config.phases) {
       const triple = tripleForSide(def.condition.triple, this.side);
       if (!this.gate.isTripleValid(landmarks, triple)) {
         continue;
       }
-      const angle = calcJointAngle(landmarks, triple);
+      const angle = validWorld
+        ? calcJointAngle3D(validWorld, triple)
+        : calcJointAngle(landmarks, triple);
       const [low, high] = def.condition.range;
       if (angle >= low && angle <= high) {
         return def.phase;

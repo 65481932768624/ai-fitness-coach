@@ -63,7 +63,11 @@ export type RuleMetric =
    * 两点垂直距离百分比，用于耸肩判定（耳-肩）。
    * 耸肩时肩膀靠近耳朵，垂直距离变小。
    */
-  | 'vDist';
+  | 'vDist'
+  /** 双侧关节角差值（|左角 - 右角|，单位度），用于左右对称性判定 */
+  | 'bilateralDiff'
+  /** 膝踝距比例（膝距 / 踝距 × 100），尺度与拍摄距离无关 */
+  | 'kneeValgusRatio';
 
 /**
  * 检测边。
@@ -186,6 +190,8 @@ export interface JointRule {
   label: string;
   /** 参与计算的关键点（三点夹角用 JointTriple，两点度量用 JointPair） */
   triple: JointPoints;
+  /** 双侧对称规则（metric === 'bilateralDiff'）时的右侧三点索引 */
+  rightTriple?: JointTriple;
   /** 标准夹角区间 [下限, 上限]（度，闭区间） */
   targetRange: [number, number];
   /** 角度低于下限时的提示文案 */

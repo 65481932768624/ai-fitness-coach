@@ -10,11 +10,20 @@
  * 引擎不硬编码任何动作参数，全部来自配置。
  */
 
-import { calcHorizontalDistance, calcJointAngle, calcVerticalAngle, calcVerticalDistance } from './angleCalculator';
+import {
+  calcHorizontalDistance,
+  calcJointAngle,
+  calcJointAngle3D,
+  calcVerticalAngle,
+  calcVerticalAngle3D,
+  calcVerticalDistance,
+  getVideoAspectRatio,
+} from './angleCalculator';
+import { calcKneeValgusRatio, calcKneeValgusRatio2D } from './pose3d';
 import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
 import { ConfidenceGate } from './confidenceGate';
-import type { CounterSide, ExerciseConfig, ExercisePhase, JointPoints, JointRule } from '../types/exercise';
-import type { Landmark } from '../types/pose';
+import type { CounterSide, ExerciseConfig, ExercisePhase, JointPoints, JointRule, JointTriple } from '../types/exercise';
+import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 import type { RuleViolation } from '../types/training';
 
 export class RuleEngine {
@@ -71,12 +80,18 @@ export class RuleEngine {
 
   /**
    * 评估当前帧所有规则。
-   * @param landmarks 平滑后关键点
+   * @param landmarks 平滑后关键点（2D 归一化，用于可见度门控与兜底）
    * @param phase 当前状态机阶段
    * @param timestampMs 时间戳（ms）
+   * @param worldLandmarks 可选 3D 米制关键点（存在且有效时优先用于角度/比例计算）
    * @returns 违规列表（可能为空）
    */
-  evaluate(landmarks: Landmark[], phase: ExercisePhase, timestampMs: number): RuleViolation[] {
+  evaluate(
+    landmarks: Landmark[],
+    phase: ExercisePhase,
+    timestampMs: number,
+    worldLandmarks?: Landmark[],
+  ): RuleViolation[] {
     this.lastMeasurements = [];
 
     const violations: RuleViolation[] = [];
@@ -85,6 +100,7 @@ export class RuleEngine {
       return violations;
     }
     this.updateSide(landmarks);
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
 
     for (const rule of this.config.rules) {
       /*
@@ -94,11 +110,62 @@ export class RuleEngine {
        * 方向初始为 flat → 规则不生效 → 不测量 → 方向永远是 flat。
        * 所以这里把「测量 + 更新方向」提到生效判断之前。
        */
+      const metric = rule.metric ?? 'angle';
+      if (metric === 'bilateralDiff') {
+        const leftTriple = rule.triple;
+        const rightTriple = rule.rightTriple;
+        // 双侧对称性在 2D 侧拍下受透视近大远小影响极大，仅在具备有效 3D worldLandmarks 时判定
+        if (
+          !validWorld ||
+          !rightTriple ||
+          !('c' in leftTriple) ||
+          !this.gate.isTripleValid(landmarks, leftTriple) ||
+          !this.gate.isTripleValid(landmarks, rightTriple)
+        ) {
+          continue;
+        }
+        const diff = this.measureBilateralDiff(landmarks, leftTriple, rightTriple, validWorld);
+        this.lastMeasurements.push({ ruleId: rule.id, value: diff });
+        this.updateDirection(rule.id, diff);
+        if (!this.isRuleActive(rule, phase)) {
+          continue;
+        }
+        const violation = this.evaluateRule(rule, timestampMs, leftTriple, diff);
+        if (violation) {
+          violations.push(violation);
+        }
+        continue;
+      }
+
+      if (metric === 'kneeValgusRatio') {
+        const knees: JointPoints = { a: 25, b: 26 };
+        const ankles: JointPoints = { a: 27, b: 28 };
+        if (
+          !this.gate.isTripleValid(landmarks, knees) ||
+          !this.gate.isTripleValid(landmarks, ankles)
+        ) {
+          continue;
+        }
+        const ratio = validWorld
+          ? calcKneeValgusRatio(validWorld)
+          : calcKneeValgusRatio2D(landmarks, getVideoAspectRatio());
+        this.lastMeasurements.push({ ruleId: rule.id, value: ratio });
+        this.updateDirection(rule.id, ratio);
+        if (!this.isRuleActive(rule, phase)) {
+          continue;
+        }
+        const violation = this.evaluateRule(rule, timestampMs, knees, ratio);
+        if (violation) {
+          violations.push(violation);
+        }
+        continue;
+      }
+
       const triple = tripleForSide(rule.triple, this.side);
       if (!this.gate.isTripleValid(landmarks, triple)) {
         continue;
       }
-      const angle = this.measure(landmarks, rule, triple);
+      const angle = this.measure(landmarks, rule, triple, validWorld);
       this.lastMeasurements.push({ ruleId: rule.id, value: angle });
       this.updateDirection(rule.id, angle);
 
@@ -116,18 +183,48 @@ export class RuleEngine {
   /**
    * 离线评估：用于 hold 模式采样（不关心阶段）。
    */
-  evaluateAll(landmarks: Landmark[], timestampMs: number): RuleViolation[] {
+  evaluateAll(
+    landmarks: Landmark[],
+    timestampMs: number,
+    worldLandmarks?: Landmark[],
+  ): RuleViolation[] {
     const violations: RuleViolation[] = [];
     if (landmarks.length < 33) {
       return violations;
     }
     this.updateSide(landmarks);
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
+
     for (const rule of this.config.rules) {
+      const metric = rule.metric ?? 'angle';
+      if (metric === 'bilateralDiff') {
+        const leftTriple = rule.triple;
+        const rightTriple = rule.rightTriple;
+        // 双侧对称性在 2D 侧拍下受透视近大远小影响极大，仅在具备有效 3D worldLandmarks 时判定
+        if (
+          !validWorld ||
+          !rightTriple ||
+          !('c' in leftTriple) ||
+          !this.gate.isTripleValid(landmarks, leftTriple) ||
+          !this.gate.isTripleValid(landmarks, rightTriple)
+        ) {
+          continue;
+        }
+        const diff = this.measureBilateralDiff(landmarks, leftTriple, rightTriple, validWorld);
+        this.lastMeasurements.push({ ruleId: rule.id, value: diff });
+        this.updateDirection(rule.id, diff);
+        const violation = this.evaluateRule(rule, timestampMs, leftTriple, diff);
+        if (violation) {
+          violations.push(violation);
+        }
+        continue;
+      }
+
       const triple = tripleForSide(rule.triple, this.side);
       if (!this.gate.isTripleValid(landmarks, triple)) {
         continue;
       }
-      const angle = this.measure(landmarks, rule, triple);
+      const angle = this.measure(landmarks, rule, triple, validWorld);
       this.lastMeasurements.push({ ruleId: rule.id, value: angle });
       this.updateDirection(rule.id, angle);
       const violation = this.evaluateRule(rule, timestampMs, triple, angle);
@@ -223,32 +320,60 @@ export class RuleEngine {
   }
 
   /**
-   * 按规则声明的度量方式取值。
-   *
-   * - angle（默认）：三点夹角
-   * - vAngle：a-b 连线与竖直方向夹角，用于躯干前倾/后仰
-   * - hDist：a-b 水平距离百分比，用于膝内扣、双膝间距
+   * 计算双侧关节角度差（|左角 - 右角|）。
    */
-  private measure(landmarks: Landmark[], rule: JointRule, triple?: JointPoints): number {
+  private measureBilateralDiff(
+    landmarks: Landmark[],
+    leftTriple: JointTriple,
+    rightTriple: JointTriple,
+    worldLandmarks?: Landmark[],
+  ): number {
+    if (worldLandmarks) {
+      const la = calcJointAngle3D(worldLandmarks, leftTriple);
+      const ra = calcJointAngle3D(worldLandmarks, rightTriple);
+      return Math.abs(la - ra);
+    }
+    const la = calcJointAngle(landmarks, leftTriple);
+    const ra = calcJointAngle(landmarks, rightTriple);
+    return Math.abs(la - ra);
+  }
+
+  /**
+   * 按规则声明的度量方式取值。
+   * 存在有效 3D worldLandmarks 时，angle / vAngle 优先用 3D 计算以消除机位透视误差。
+   */
+  private measure(
+    landmarks: Landmark[],
+    rule: JointRule,
+    triple?: JointPoints,
+    worldLandmarks?: Landmark[],
+  ): number {
     const t = triple ?? rule.triple;
     const metric = rule.metric ?? 'angle';
-    const pa = landmarks[t.a];
-    const pb = landmarks[t.b];
+    const src = worldLandmarks ?? landmarks;
+    const pa = src[t.a];
+    const pb = src[t.b];
     if (!pa || !pb) {
       return 0;
     }
     if (metric === 'vAngle') {
-      return calcVerticalAngle(pa, pb);
+      return worldLandmarks ? calcVerticalAngle3D(pa, pb) : calcVerticalAngle(pa, pb);
     }
     if (metric === 'hDist') {
+      const p2a = landmarks[t.a];
+      const p2b = landmarks[t.b];
+      if (!p2a || !p2b) return 0;
       // 百分比，便于阈值阅读（0.08 → 8）
-      return Math.round(calcHorizontalDistance(pa, pb) * 1000) / 10;
+      return Math.round(calcHorizontalDistance(p2a, p2b) * 1000) / 10;
     }
     if (metric === 'vDist') {
+      const p2a = landmarks[t.a];
+      const p2b = landmarks[t.b];
+      if (!p2a || !p2b) return 0;
       // 垂直距离百分比，用于耸肩（耳-肩间距）
-      return Math.round(calcVerticalDistance(pa, pb) * 1000) / 10;
+      return Math.round(calcVerticalDistance(p2a, p2b) * 1000) / 10;
     }
-    return calcJointAngle(landmarks, t);
+    return worldLandmarks ? calcJointAngle3D(worldLandmarks, t) : calcJointAngle(landmarks, t);
   }
 
   /**

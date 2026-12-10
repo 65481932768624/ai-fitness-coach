@@ -18,12 +18,33 @@ export interface Landmark {
 
 /** 一帧姿态识别结果 */
 export interface PoseResult {
-  /** 长度 33 的关键点数组，顺序固定，见 constants/landmarks.ts */
+  /** 长度 33 的关键点数组（2D 归一化坐标），顺序固定，见 constants/landmarks.ts */
   landmarks: Landmark[];
+  /**
+   * 长度 33 的 3D 世界坐标（米制，以髋中点为原点），
+   * 由 MediaPipe PoseLandmarker 的 worldLandmarks 提供。
+   * 用于视角无关的 3D 关节夹角、空间轨迹与骨骼向量特征。
+   */
+  worldLandmarks?: Landmark[];
   /** 采样时间戳（performance.now()，单位 ms） */
   timestampMs: number;
   /** 本帧是否检测到人体 */
   detected: boolean;
+}
+
+/** 校验 worldLandmarks 是否有效（长度 ≥ 33 且含非零 3D 坐标） */
+export function hasValidWorldLandmarks(world?: Landmark[]): world is Landmark[] {
+  if (!world || world.length < 33) {
+    return false;
+  }
+  // 检查肩/髋/膝中是否有非零点，避免全零空数组被当成有效 3D
+  for (const idx of [11, 12, 23, 24, 25, 26]) {
+    const p = world[idx];
+    if (p && (Math.abs(p.x) > 1e-4 || Math.abs(p.y) > 1e-4 || Math.abs(p.z) > 1e-4)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** 平滑后的姿态结果（结构与 PoseResult 相同，语义上为滤波后数据） */

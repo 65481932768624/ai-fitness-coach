@@ -10,7 +10,7 @@
 
 import { PASS_SCORE, TARGET_FRAME_INTERVAL_MS } from '../constants/config';
 import type { ExerciseConfig, RepCounterState } from '../types/exercise';
-import type { Landmark } from '../types/pose';
+import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 import type {
   FrameSnapshot,
   FrameSnapshotCallback,
@@ -20,7 +20,7 @@ import type {
   SessionSummary,
 } from '../types/training';
 import { generateId } from '../utils/format';
-import { calcJointAngle, setVideoAspectRatio } from './angleCalculator';
+import { calcJointAngle, calcJointAngle3D, setVideoAspectRatio } from './angleCalculator';
 import { CanvasRenderer } from './canvasRenderer';
 import { CoachingManager } from './coachingManager';
 import { ConfidenceGate } from './confidenceGate';
@@ -40,14 +40,24 @@ import { judgeRep, JudgeScheduler } from './llmJudge';
 import type { JudgeConfig, JudgeResult } from './llmJudge';
 import type { CategorizedViolation } from './errorTaxonomy';
 import { ScoringEngine } from './scoringEngine';
-import { LandmarkSmoother } from './smoother';
+import { OneEuroLandmarkSmoother } from './smoother';
+import {
+  extractFrameFeature,
+  PRIORITY_FIVE_IDS,
+  resampleSequence,
+  type RepSampleRecord,
+} from './featureExtractor';
+import { DtwFormEvaluator } from './dtwEvaluator';
+import { FormModelClassifier } from './modelClassifier';
+import { KeyframeCapturer } from './keyframeCapturer';
 
 /** 引擎运行状态 */
 type EngineStatus = 'idle' | 'running' | 'paused' | 'stopped';
 
 export class PoseEngine {
   private detector: PoseDetector;
-  private smoother: LandmarkSmoother;
+  private smoother2D: OneEuroLandmarkSmoother;
+  private smoother3D: OneEuroLandmarkSmoother;
   private gate: ConfidenceGate;
   private ruleEngine: RuleEngine | null = null;
   private repCounter: RepCounter | null = null;
@@ -77,28 +87,28 @@ export class PoseEngine {
 
   /*
    * ============ C 方案：自校准 / 分类 / 话术 ============
-   *
-   * calibration：前 3 次动作学习个人活动范围，之后动态调整幅度类区间。
-   *              校准期内不报幅度类错误，避免新手第一下就被骂。
-   * cueTracker： 追踪每个错误说过几次、连续犯几次，用于话术选择。
-   * lastSummary：本组结束时的归因结论（「你这次主要是稳定性问题」）。
    */
   private calibration = new CalibrationEngine();
+  private calibrationApplied = false;
   private readonly cueTracker = new CueTracker();
   private lastSummary: import('./errorTaxonomy').ErrorSummary | null = null;
   /** 是否启用自校准（可由设置关闭） */
   private calibrationEnabled = true;
 
   /*
+   * ============ L1 端侧模型 + L2 VLM 关键帧 ============
+   */
+  private readonly dtwEvaluator = new DtwFormEvaluator();
+  private readonly modelClassifier = new FormModelClassifier();
+  private readonly keyframeCapturer = new KeyframeCapturer();
+  private repFeatureFrames: Float32Array[] = [];
+  private lastDtwScore: number | undefined = undefined;
+  private lastMlAlerts: string[] = [];
+  private recordedSamples: RepSampleRecord[] = [];
+  private isCoreFive = false;
+
+  /*
    * ============ L2 层：大模型实时判定 ============
-   *
-   * 规则引擎逐帧跑（L1），每次动作完成时把压缩后的轨迹交给大模型（L2）。
-   *
-   * 为什么必须分层：摄像头 30fps = 每帧 33ms，而大模型一次调用
-   * 300-2000ms，慢 10-60 倍，逐帧调用物理上不可能。
-   *
-   * 每次动作调一次（约 2 秒一次），延迟人感觉不到，
-   * 但模型能看到完整轨迹，做语义判断。
    */
   private repBuffer: RepBuffer | null = null;
   private judgeScheduler = new JudgeScheduler();
@@ -143,7 +153,8 @@ export class PoseEngine {
 
   constructor() {
     this.detector = new PoseDetector();
-    this.smoother = new LandmarkSmoother();
+    this.smoother2D = new OneEuroLandmarkSmoother({ minCutoff: 1.2, beta: 0.02 });
+    this.smoother3D = new OneEuroLandmarkSmoother({ minCutoff: 1.4, beta: 0.03 });
     this.gate = new ConfidenceGate();
     this.feedback = new FeedbackManager();
     this.coaching = new CoachingManager();
@@ -190,8 +201,10 @@ export class PoseEngine {
     }
 
     this.renderer.attach(canvas);
-    this.smoother.reset();
+    this.smoother2D.reset();
+    this.smoother3D.reset();
     this.feedback.reset();
+    this.isCoreFive = PRIORITY_FIVE_IDS.has(config.id);
 
     const side = config.side ?? 'auto';
     this.ruleEngine = new RuleEngine(config, this.gate, side);
@@ -215,6 +228,13 @@ export class PoseEngine {
     const dominant = pickDominantTriple(config.rules);
     this.shapeTriple = dominant && 'c' in dominant ? dominant : null;
     this.shape = this.shapeTriple ? new ShapeMonitor(inferShapeConfig()) : null;
+
+    // 为 5 个核心动作预先尝试异步加载端侧轻量神经网络权重（若无权重文件则静默用 DTW + 3D 规则）
+    if (this.isCoreFive) {
+      const baseUrl =
+        (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+      void this.modelClassifier.tryLoad(config.id, baseUrl);
+    }
 
     this.resetSessionStats();
     await this.detector.init(modelPath);
@@ -242,6 +262,13 @@ export class PoseEngine {
     this.lastJudge = null;
     this.shrug.reset();
     this.ruleEngine?.resetDirection();
+    this.calibration.reset();
+    this.calibrationApplied = false;
+    this.repFeatureFrames = [];
+    this.keyframeCapturer.reset();
+    this.lastDtwScore = undefined;
+    this.lastMlAlerts = [];
+    this.recordedSamples = [];
   }
 
   /**
@@ -443,29 +470,23 @@ export class PoseEngine {
       return;
     }
 
-    const smoothed = this.smoother.smooth(result.landmarks);
+    const smoothed2D = this.smoother2D.smooth(result.landmarks, now, { is3D: false });
+    const rawWorld = hasValidWorldLandmarks(result.worldLandmarks)
+      ? result.worldLandmarks
+      : undefined;
+    const smoothed3D = rawWorld
+      ? this.smoother3D.smooth(rawWorld, now, { is3D: true })
+      : undefined;
 
     /*
      * 摇晃/耸肩检测必须用**未平滑**的原始关键点。
-     *
-     * 指数平滑（α=0.4）对快速摆动衰减极重，实测：
-     *   每帧相位 0.3 弧度 → 保留 87%
-     *   每帧相位 0.9 弧度 → 保留 51%
-     *   每帧相位 1.5 弧度 → 保留 35%
-     *
-     * 而摇晃本身就是快速摆动，正好落在衰减最狠的区间。
-     * 之前所有验证都是直接喂原始点给 monitor、绕过了平滑器，
-     * 所以测试全过但实际检测不到 —— 这是根因。
-     *
-     * 平滑的目的是让骨架画得稳、角度算得准，
-     * 但这两个检测器看的是「抖动」和「变化」，平滑正好抹掉了它们要的信号。
      */
     this.pushPostureMonitors(result.landmarks, now);
 
     if (this.config.mode === 'reps') {
-      this.processRepFrame(smoothed, now);
+      this.processRepFrame(smoothed2D, now, smoothed3D);
     } else {
-      this.processHoldFrame(smoothed, now);
+      this.processHoldFrame(smoothed2D, now, smoothed3D);
     }
   }
 
@@ -515,33 +536,59 @@ export class PoseEngine {
   }
 
   /** reps 模式单帧处理 */
-  private processRepFrame(landmarks: Landmark[], now: number): void {
+  private processRepFrame(
+    landmarks: Landmark[],
+    now: number,
+    worldLandmarks?: Landmark[],
+  ): void {
     if (!this.repCounter || !this.ruleEngine || !this.scoring || !this.config) {
       return;
     }
 
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
+
     /*
-     * 形态监控：每帧喂一次主导关节角度。
-     * 必须在规则判定之前——它看的是「曲线形状」，
-     * 与单帧是否违规无关，所以不受规则结果影响。
+     * 形态监控：每帧喂一次主导关节角度（有 3D 时优先用 3D 夹角）。
      */
     if (this.shape && this.shapeTriple) {
-      const angle = calcJointAngle(landmarks, this.shapeTriple);
+      const angle = validWorld
+        ? calcJointAngle3D(validWorld, this.shapeTriple)
+        : calcJointAngle(landmarks, this.shapeTriple);
       const shapeVerdict = this.shape.push(angle);
       if (shapeVerdict) {
         this.feedback.speak(shapeVerdict.message, now);
       }
     }
 
-    const state: RepCounterState = this.repCounter.update(landmarks, now);
-    const violations = this.ruleEngine.evaluate(landmarks, state.phase, now);
+    const state: RepCounterState = this.repCounter.update(landmarks, now, validWorld);
+    const violations = this.ruleEngine.evaluate(landmarks, state.phase, now, validWorld);
 
     /*
-     * 推入轨迹缓冲：给大模型准备数据。
-     * 用平滑后的关键点（模型看的是整体趋势，不需要原始噪声）。
+     * 修复自校准采样：必须在每帧采集全程范围值，
+     * 以前只在 repJustCompleted（顶点那一帧）采一次，根本学不到最低点分布。
+     */
+    if (this.calibrationEnabled && this.calibration.isCalibrating()) {
+      for (const m of this.ruleEngine.getLastMeasurements()) {
+        this.calibration.observe(m.ruleId, m.value);
+      }
+    }
+
+    // 5 个核心动作：收集 L1 端侧模型时序特征帧 + VLM 关键帧拼图缩略图
+    if (this.isCoreFive) {
+      this.repFeatureFrames.push(extractFrameFeature(landmarks, validWorld));
+      if (this.repFeatureFrames.length > 180) {
+        this.repFeatureFrames.shift();
+      }
+      if (this.video && this.judgeConfig) {
+        this.keyframeCapturer.capture(this.video, now);
+      }
+    }
+
+    /*
+     * 推入轨迹缓冲：给大模型准备数据（优先带 3D worldLandmarks）。
      */
     if (this.repBuffer) {
-      this.repBuffer.push(landmarks, now);
+      this.repBuffer.push(landmarks, now, validWorld);
     }
 
     /*
@@ -624,9 +671,52 @@ export class PoseEngine {
 
     // 完成一次 rep
     if (state.repJustCompleted) {
-      const score = this.scoring.scoreRep(this.currentRepViolations);
       const durationMs =
         this.lastRepEndMs > 0 ? now - this.lastRepEndMs : now - this.startedAtMs;
+
+      // 5 个核心动作：运行 L1 端侧 3D DTW 与轻量 CNN 判错模型
+      let dtwRes: ReturnType<DtwFormEvaluator['evaluate']> = null;
+      let mlRes: ReturnType<FormModelClassifier['evaluateSync']> = null;
+      let resampledTensor: Float32Array | null = null;
+      if (this.isCoreFive && this.repFeatureFrames.length >= 8) {
+        resampledTensor = resampleSequence(this.repFeatureFrames);
+        dtwRes = this.dtwEvaluator.evaluate(this.config.id, resampledTensor);
+        mlRes = this.modelClassifier.evaluateSync(this.config.id, resampledTensor);
+        if (dtwRes) {
+          this.lastDtwScore = dtwRes.similarityScore;
+        }
+        if (mlRes && mlRes.faults.length > 0) {
+          this.lastMlAlerts = mlRes.faults.slice(0, 2).map((f) => f.label);
+          // 把高置信度端侧模型警报融入本次 rep 违规与语音纠错
+          const topFault = mlRes.faults[0];
+          if (!this.currentRepViolations.some((x) => x.ruleId === topFault.id)) {
+            const mlViolation: RuleViolation = {
+              ruleId: topFault.id,
+              label: topFault.label,
+              severity: topFault.severity,
+              message: topFault.advice,
+              actualAngle: Math.round(topFault.prob * 100),
+              targetRange: [0, 65],
+              timestampMs: now,
+            };
+            this.currentRepViolations.push(mlViolation);
+            this.feedback.speak(topFault.advice, now);
+          }
+        } else {
+          this.lastMlAlerts = [];
+          if (dtwRes?.advice && this.currentRepViolations.length === 0) {
+            this.feedback.speak(dtwRes.advice, now);
+          }
+        }
+      }
+      this.repFeatureFrames = [];
+
+      let score = this.scoring.scoreRep(this.currentRepViolations);
+      // 若规则与模型都没报具体错，但 DTW 匹配度偏低，适当柔和融合 DTW 评分
+      if (dtwRes && this.currentRepViolations.length === 0 && dtwRes.similarityScore < 80) {
+        score = Math.round(score * 0.65 + dtwRes.similarityScore * 0.35);
+      }
+
       const record: RepRecord = {
         index: state.repCount,
         score,
@@ -641,37 +731,63 @@ export class PoseEngine {
       this.lastRepEndMs = now;
 
       /*
-       * 喂校准器：把这次动作里各规则的实际测量值记下来。
-       * 校准器只用这些值学习个人活动范围，不参与判定。
+       * 喂校准器并自动应用：前 3 次完成时生成个人校准档案并更新规则区间。
        */
       if (this.calibrationEnabled) {
         this.calibration.countRep();
-        for (const v of this.ruleEngine.getLastMeasurements()) {
-          this.calibration.observe(v.ruleId, v.value);
+        if (!this.calibrationApplied && this.calibration.canFinalize()) {
+          const profile = this.calibration.finish(
+            this.config.id,
+            this.config.side === 'right' ? 'right' : 'left',
+          );
+          const adjusted = applyCalibration(this.config.rules, profile);
+          this.ruleEngine.setRules(adjusted);
+          this.calibrationApplied = true;
         }
       }
       currentScore = score;
 
       /*
-       * 节奏判定：只看关节角度永远发现不了「甩上去的」。
-       * 一次动作做完才评估一次，且同类问题每轮训练只提一次，
-       * 所以不会变成每一下都念的噪音。
+       * 节奏判定
        */
       const tempoVerdict = this.tempo?.record(durationMs);
       if (tempoVerdict) {
         this.feedback.speak(tempoVerdict.message, now);
       }
 
+      // 缓存结构化 3D 动作样本（供导出后训练/微调端侧模型）
+      let sampleIdx = -1;
+      if (this.isCoreFive && resampledTensor) {
+        const rec: RepSampleRecord = {
+          exerciseId: this.config.id,
+          timestamp: Date.now(),
+          coordinateSpace: validWorld ? '3d' : '2d',
+          durationMs: Math.round(durationMs),
+          tensor: Array.from(resampledTensor, (v) => Math.round(v * 10000) / 10000),
+          ruleFlags: record.violations.map((v) => ({
+            ruleId: v.ruleId,
+            label: v.label,
+            message: v.message,
+          })),
+          dtwScore: dtwRes?.similarityScore,
+        };
+        this.recordedSamples.push(rec);
+        if (this.recordedSamples.length > 50) {
+          this.recordedSamples.shift();
+        }
+        sampleIdx = this.recordedSamples.length - 1;
+      }
+
       /*
-       * ============ L2：大模型判定 ============
-       *
-       * 动作刚完成，把这次轨迹交给大模型做语义判断。
-       * 异步执行，不阻塞渲染；结果通过 judgeCallback 推给 UI。
-       *
-       * 失败静默：没配 key / 超时 / 网络断 → 什么都不做，
-       * 规则引擎的结果照常工作。
+       * ============ L2：大模型判定（支持 VLM 2×2 关键帧拼图） ============
        */
-      this.triggerJudge(state.repCount, record.violations);
+      this.triggerJudge(
+        state.repCount,
+        record.violations,
+        dtwRes ?? undefined,
+        mlRes?.faults,
+        sampleIdx,
+      );
     }
 
     // 语音反馈：只播报通过话术过滤后的（按优先级排序）
@@ -713,21 +829,29 @@ export class PoseEngine {
       currentScore,
       lastFeedback: displayFeedback,
       violations,
+      is3D: Boolean(validWorld),
+      dtwScore: this.lastDtwScore,
+      mlAlerts: this.lastMlAlerts.length > 0 ? [...this.lastMlAlerts] : undefined,
     });
   }
 
   /** hold 模式单帧处理 */
-  private processHoldFrame(landmarks: Landmark[], now: number): void {
+  private processHoldFrame(
+    landmarks: Landmark[],
+    now: number,
+    worldLandmarks?: Landmark[],
+  ): void {
     if (!this.ruleEngine || !this.config) {
       return;
     }
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
     const hold = this.config.hold;
     const sampleInterval = hold ? hold.sampleIntervalMs : 500;
 
     // 累计保持时长
     this.holdElapsedMs = now - this.startedAtMs;
 
-    let violations = this.ruleEngine.evaluateAll(landmarks, now);
+    let violations = this.ruleEngine.evaluateAll(landmarks, now, validWorld);
 
     /*
      * 合并摇晃/耸肩违规。
@@ -983,6 +1107,27 @@ export class PoseEngine {
     return this.lastJudge;
   }
 
+  /** 获取最近一次导出的 3D 动作样本（供训练页下载 JSONL 反哺端侧模型） */
+  getRecordedRepSamples(): RepSampleRecord[] {
+    return [...this.recordedSamples];
+  }
+
+  /** 获取当前 5 动作端侧模型与底层感知状态 */
+  getModelStatus(): {
+    poseModelPath: string;
+    isCoreFive: boolean;
+    mlClassifierReady: boolean;
+    dtwReady: boolean;
+  } {
+    const id = this.config?.id ?? '';
+    return {
+      poseModelPath: this.detector.getModelPath(),
+      isCoreFive: this.isCoreFive,
+      mlClassifierReady: id ? this.modelClassifier.isReady(id) : false,
+      dtwReady: id ? this.dtwEvaluator.supports(id) : false,
+    };
+  }
+
   /**
    * 触发一次大模型判定（动作完成时调用）。
    *
@@ -991,18 +1136,24 @@ export class PoseEngine {
   private triggerJudge(
     repIndex: number,
     ruleViolations: RuleViolation[],
+    dtwRes?: { similarityScore: number; deviatedRegion: string | null },
+    mlFaults?: Array<{ id: string; label: string; prob: number }>,
+    sampleIdx = -1,
   ): void {
     // 没配置、没缓冲、或上一次还没返回 → 跳过
     if (!this.judgeConfig || !this.repBuffer || this.judgeInFlight) {
+      this.keyframeCapturer.reset();
       return;
     }
     // 频率控制：一直很干净就降低调用频率，省钱
     if (!this.judgeScheduler.shouldJudge()) {
       this.repBuffer.reset();
+      this.keyframeCapturer.reset();
       return;
     }
     if (!this.repBuffer.hasEnough()) {
       this.repBuffer.reset();
+      this.keyframeCapturer.reset();
       return;
     }
 
@@ -1015,22 +1166,43 @@ export class PoseEngine {
     this.repBuffer.reset();
 
     if (!compressed) {
+      this.keyframeCapturer.reset();
       return;
     }
     compressed.repIndex = repIndex;
+    if (dtwRes) {
+      compressed.dtwScore = dtwRes.similarityScore;
+      compressed.dtwRegion = dtwRes.deviatedRegion;
+    }
+    if (mlFaults && mlFaults.length > 0) {
+      compressed.mlFaults = mlFaults.slice(0, 2);
+    }
+
+    const collage = this.keyframeCapturer.buildCollage(compressed.extremeRatio ?? 0.5);
+    this.keyframeCapturer.reset();
 
     const focus = this.repBuffer.getFocus();
     const cfg = this.judgeConfig;
     this.judgeInFlight = true;
 
     // 异步调用，不 await —— 训练主循环不能等网络
-    void judgeRep(compressed, focus, cfg)
+    void judgeRep(compressed, focus, cfg, collage)
       .then((result) => {
         this.judgeScheduler.record(result);
         if (!result) {
           return;
         }
         this.lastJudge = result;
+
+        // 同步回填到样本缓存，便于后续自动标注训练端侧小模型
+        if (sampleIdx >= 0 && this.recordedSamples[sampleIdx]) {
+          this.recordedSamples[sampleIdx].vlmVerdict = {
+            hasIssue: result.hasIssue,
+            severity: result.severity,
+            summary: result.summary,
+            aspects: result.issues.map((i) => i.aspect),
+          };
+        }
 
         /*
          * 只有模型认为有问题时才播报。

@@ -16,6 +16,7 @@ export class PoseDetector {
   private landmarker: PoseLandmarker | null = null;
   private lastTimestampMs = -1;
   private initialized = false;
+  private activeModelPath = '';
 
   /**
    * 初始化检测器（加载 WASM + 模型）。
@@ -23,8 +24,11 @@ export class PoseDetector {
    * @param numPoses 同时检测的人体数量，默认 1
    */
   async init(modelPath: string, numPoses = 1): Promise<void> {
-    if (this.initialized) {
+    if (this.initialized && this.activeModelPath === modelPath) {
       return;
+    }
+    if (this.initialized) {
+      this.close();
     }
     const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_ROOT);
     this.landmarker = await PoseLandmarker.createFromOptions(vision, {
@@ -40,11 +44,17 @@ export class PoseDetector {
       outputSegmentationMasks: false,
     });
     this.initialized = true;
+    this.activeModelPath = modelPath;
   }
 
   /** 是否已就绪 */
   isReady(): boolean {
     return this.initialized && this.landmarker !== null;
+  }
+
+  /** 当前加载的模型路径 */
+  getModelPath(): string {
+    return this.activeModelPath;
   }
 
   /**
@@ -80,8 +90,21 @@ export class PoseDetector {
         visibility: lm.visibility ?? 0,
       }));
 
+      // 同步提取 3D 米制 worldLandmarks（缺失 visibility 时继承 2D 同索引可见度）
+      const rawWorld = result.worldLandmarks?.[0];
+      const worldLandmarks: Landmark[] | undefined =
+        rawWorld && rawWorld.length >= 33
+          ? rawWorld.map((wlm, i) => ({
+              x: wlm.x,
+              y: wlm.y,
+              z: wlm.z ?? 0,
+              visibility: wlm.visibility ?? landmarks[i]?.visibility ?? 0,
+            }))
+          : undefined;
+
       return {
         landmarks,
+        worldLandmarks,
         timestampMs,
         detected: landmarks.length >= 33,
       };
@@ -100,6 +123,7 @@ export class PoseDetector {
     }
     this.landmarker = null;
     this.initialized = false;
+    this.activeModelPath = '';
     this.lastTimestampMs = -1;
   }
 }

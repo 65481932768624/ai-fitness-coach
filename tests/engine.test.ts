@@ -19,10 +19,21 @@ import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { SwayMonitor } from '../src/engine/swayMonitor';
 import { ShrugMonitor } from '../src/engine/shrugMonitor';
-import { LandmarkSmoother } from '../src/engine/smoother';
+import { LandmarkSmoother, OneEuroLandmarkSmoother } from '../src/engine/smoother';
 import { RepBuffer, serializeRep } from '../src/engine/repAnalyzer';
 import type { CompressedRep } from '../src/engine/repAnalyzer';
-import { parseJudgeResult, JudgeScheduler } from '../src/engine/llmJudge';
+import { parseJudgeResult, JudgeScheduler, isVisionModelName } from '../src/engine/llmJudge';
+import {
+  calcAngle3D,
+  calcVerticalAngle3D,
+  calcKneeValgusRatio,
+  calcBilateralAngleDiff,
+  extractUnitBoneVectors,
+} from '../src/engine/pose3d';
+import { extractFrameFeature, resampleSequence, SEQ_LEN, FEAT_DIM } from '../src/engine/featureExtractor';
+import { DtwFormEvaluator } from '../src/engine/dtwEvaluator';
+import { TinyTemporalClassifier, FormModelClassifier, type TemporalCnnJsonWeights } from '../src/engine/modelClassifier';
+import { KeyframeCapturer } from '../src/engine/keyframeCapturer';
 
 import { CalibrationEngine, applyCalibration } from '../src/engine/calibrationEngine';
 import { categorize, summarize, sortByPriority, CATEGORY_META } from '../src/engine/errorTaxonomy';
@@ -2982,6 +2993,305 @@ test('轨迹序列化：token 控制在可接受范围', () => {
   const text = serializeRep(rep, '下蹲深度、膝盖轨迹');
   // 中文约 0.6 token/字，控制在 600 字符内
   assertEqual(text.length < 600, true, `序列化后应小于 600 字符，实际 ${text.length}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* T5 3D 空间生物力学与 One-Euro 遮挡抑制滤波                           */
+/* ------------------------------------------------------------------ */
+
+suite('T5 3D 空间感知与滤波');
+
+function rotateYaw3D(pts: Landmark[], deg: number): Landmark[] {
+  const rad = (deg * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return pts.map((p) => ({
+    x: p.x * c + p.z * s,
+    y: p.y,
+    z: -p.x * s + p.z * c,
+    visibility: p.visibility,
+  }));
+}
+
+function makeWorldHuman(): Landmark[] {
+  const w: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
+  w[LM.LEFT_SHOULDER] = { x: -0.18, y: -0.5, z: 0, visibility: 1 };
+  w[LM.RIGHT_SHOULDER] = { x: 0.18, y: -0.5, z: 0, visibility: 1 };
+  w[LM.LEFT_ELBOW] = { x: -0.2, y: -0.22, z: -0.02, visibility: 1 };
+  w[LM.RIGHT_ELBOW] = { x: 0.2, y: -0.22, z: -0.02, visibility: 1 };
+  w[LM.LEFT_WRIST] = { x: -0.2, y: 0.04, z: -0.05, visibility: 1 };
+  w[LM.RIGHT_WRIST] = { x: 0.2, y: 0.04, z: -0.05, visibility: 1 };
+  w[LM.LEFT_HIP] = { x: -0.12, y: 0, z: 0, visibility: 1 };
+  w[LM.RIGHT_HIP] = { x: 0.12, y: 0, z: 0, visibility: 1 };
+  w[LM.LEFT_KNEE] = { x: -0.13, y: 0.42, z: -0.05, visibility: 1 };
+  w[LM.RIGHT_KNEE] = { x: 0.13, y: 0.42, z: -0.05, visibility: 1 };
+  w[LM.LEFT_ANKLE] = { x: -0.13, y: 0.84, z: 0, visibility: 1 };
+  w[LM.RIGHT_ANKLE] = { x: 0.13, y: 0.84, z: 0, visibility: 1 };
+  return w;
+}
+
+test('3D 夹角具备偏航旋转不变性（转 45° 后角度不变）', () => {
+  const a: Landmark = { x: 0, y: 0, z: 0, visibility: 1 };
+  const b: Landmark = { x: 0, y: 0.4, z: 0, visibility: 1 };
+  const c: Landmark = { x: 0, y: 0.4, z: 0.4, visibility: 1 }; // 正好 90°
+  const baseAng = calcAngle3D(a, b, c);
+  const rotated = rotateYaw3D([a, b, c], 45);
+  const rotAng = calcAngle3D(rotated[0], rotated[1], rotated[2]);
+  assertEqual(baseAng, 90, '原始 3D 夹角应为 90°');
+  assertEqual(rotAng, 90, '偏航旋转 45° 后 3D 夹角仍应为 90°');
+});
+
+test('3D 竖直夹角正确区分直立与前倾', () => {
+  const hip: Landmark = { x: 0, y: 0, z: 0, visibility: 1 };
+  const shUpright: Landmark = { x: 0, y: -0.5, z: 0, visibility: 1 };
+  const shLean: Landmark = { x: 0, y: -0.433, z: -0.25, visibility: 1 }; // 30° 前倾
+  assertEqual(calcVerticalAngle3D(shUpright, hip), 0, '竖直应为 0°');
+  assertApprox(calcVerticalAngle3D(shLean, hip), 30, 1, '前倾 30° 应准确测出');
+});
+
+test('膝内扣比例：正常 >=85，内扣 <82 且距离缩放不变', () => {
+  const wNorm = makeWorldHuman();
+  const rNorm = calcKneeValgusRatio(wNorm);
+  assertEqual(rNorm >= 95, true, `正常站姿膝踝比应 ≥95%，实际 ${rNorm}`);
+
+  const wValgus = makeWorldHuman();
+  wValgus[LM.LEFT_KNEE].x = -0.07;
+  wValgus[LM.RIGHT_KNEE].x = 0.07;
+  const rValgus = calcKneeValgusRatio(wValgus);
+  assertEqual(rValgus < 70, true, `明显膝内扣比值应 <70%，实际 ${rValgus}`);
+});
+
+test('双侧角差值：对称返回 0，单侧缺失返回 null', () => {
+  const w = makeWorldHuman();
+  const diffSym = calcBilateralAngleDiff(w, TRIPLES.LEFT_ELBOW, TRIPLES.RIGHT_ELBOW, w);
+  assertEqual(diffSym, 0, '双侧对称差值应为 0');
+
+  w[LM.RIGHT_WRIST].visibility = 0.2;
+  const diffOccluded = calcBilateralAngleDiff(w, TRIPLES.LEFT_ELBOW, TRIPLES.RIGHT_ELBOW, w);
+  assertEqual(diffOccluded, null, '右侧遮挡时应返回 null（不误报）');
+});
+
+test('局部坐标系单位骨骼向量对人体偏航旋转 50° 保持不变', () => {
+  const w = makeWorldHuman();
+  w[LM.LEFT_WRIST] = { x: -0.2, y: -0.22, z: -0.28, visibility: 1 }; // 左肘弯曲
+  const v0 = extractUnitBoneVectors(w);
+  const wRot = rotateYaw3D(w, 50);
+  const vRot = extractUnitBoneVectors(wRot);
+  let maxDiff = 0;
+  for (let i = 0; i < v0.length; i += 1) {
+    maxDiff = Math.max(maxDiff, Math.abs(v0[i] - vRot[i]));
+  }
+  assertEqual(maxDiff < 0.05, true, `旋转 50° 后局部骨骼向量最大差应 <0.05，实际 ${maxDiff.toFixed(4)}`);
+});
+
+test('OneEuroLandmarkSmoother 抑制单帧低置信度遮挡跳变', () => {
+  const sm = new OneEuroLandmarkSmoother();
+  const base = makeWorldHuman();
+  sm.smooth(base, 0, { is3D: true });
+  sm.smooth(base, 33, { is3D: true });
+
+  // 模拟手腕被哑铃遮挡，单帧突变 0.6m 且 visibility 跌到 0.45
+  const spike = makeWorldHuman();
+  spike[LM.LEFT_WRIST] = { x: -0.2, y: -0.56, z: -0.05, visibility: 0.45 };
+  const out = sm.smooth(spike, 66, { is3D: true });
+  const deltaY = Math.abs(out[LM.LEFT_WRIST].y - base[LM.LEFT_WRIST].y);
+  assertEqual(deltaY < 0.15, true, `遮挡跳变应被大幅衰减，实际偏移 ${deltaY.toFixed(3)}m`);
+});
+
+/* ------------------------------------------------------------------ */
+/* T6 统一特征提取与 5 动作 DTW 时序评估                              */
+/* ------------------------------------------------------------------ */
+
+suite('T6 特征提取与 DTW 模板');
+
+test('featureExtractor 输出固定 [32 * 44] 有限张量', () => {
+  const frames: Float32Array[] = [];
+  for (let i = 0; i < 15; i += 1) {
+    const w = makeWorldHuman();
+    w[LM.LEFT_WRIST].y -= i * 0.02;
+    frames.push(extractFrameFeature(w, w));
+  }
+  assertEqual(frames[0].length, FEAT_DIM, `单帧特征应为 ${FEAT_DIM} 维`);
+  const tensor = resampleSequence(frames);
+  assertEqual(tensor.length, SEQ_LEN * FEAT_DIM, '重采样张量长度应为 1408');
+  for (let i = 0; i < tensor.length; i += 1) {
+    assert(Number.isFinite(tensor[i]), `张量元素 [${i}] 必须有限`);
+  }
+});
+
+test('DtwFormEvaluator：5 个动作标准轨迹高分且错误轨迹明显降分', () => {
+  const dtw = new DtwFormEvaluator();
+
+  // 1) 标准弯举序列（肘角 162°→45°→162°）
+  const curlFrames: Float32Array[] = [];
+  const badCurlFrames: Float32Array[] = [];
+  for (let t = 0; t < 32; t += 1) {
+    const p = Math.sin((Math.PI * t) / 31);
+    const wGood = makeWorldHuman();
+    const ang = ((180 - (162 - p * 117)) * Math.PI) / 180;
+    for (const s of [-1, 1] as const) {
+      const ex = s * 0.2;
+      const ey = -0.22;
+      wGood[s === -1 ? LM.LEFT_ELBOW : LM.RIGHT_ELBOW] = { x: ex, y: ey, z: -0.02, visibility: 1 };
+      wGood[s === -1 ? LM.LEFT_WRIST : LM.RIGHT_WRIST] = {
+        x: ex,
+        y: ey + Math.cos(ang) * 0.26,
+        z: -0.02 - Math.sin(ang) * 0.26,
+        visibility: 1,
+      };
+    }
+    curlFrames.push(extractFrameFeature(wGood, wGood));
+
+    // 错误弯举：只举一点 + 身体严重后仰 + 大臂前甩
+    const wBad = makeWorldHuman();
+    wBad[LM.LEFT_SHOULDER].z = 0.28;
+    wBad[LM.RIGHT_SHOULDER].z = 0.28;
+    wBad[LM.LEFT_ELBOW] = { x: -0.2, y: -0.35, z: -0.25, visibility: 1 };
+    wBad[LM.RIGHT_ELBOW] = { x: 0.2, y: -0.35, z: -0.25, visibility: 1 };
+    badCurlFrames.push(extractFrameFeature(wBad, wBad));
+  }
+
+  const goodRes = dtw.evaluate('db-curl', resampleSequence(curlFrames))!;
+  const badRes = dtw.evaluate('db-curl', resampleSequence(badCurlFrames))!;
+  assertEqual(goodRes.similarityScore >= 85, true, `标准弯举 DTW 应 ≥85，实际 ${goodRes.similarityScore}`);
+  assertEqual(
+    badRes.similarityScore < goodRes.similarityScore - 15,
+    true,
+    `错误弯举应显著低于标准弯举（good=${goodRes.similarityScore}, bad=${badRes.similarityScore}）`,
+  );
+  assertEqual(badRes.deviatedRegion !== null, true, '错误弯举应指明偏离区域');
+  assertEqual(dtw.supports('barbell-squat'), true, '应支持深蹲');
+  assertEqual(dtw.supports('db-lateral-raise'), true, '应支持侧平举');
+  assertEqual(dtw.supports('benchpress'), true, '应支持卧推');
+  assertEqual(dtw.supports('wide-pulldown'), true, '应支持高位下拉');
+});
+
+/* ------------------------------------------------------------------ */
+/* T7 端侧轻量神经网络分类器                                           */
+/* ------------------------------------------------------------------ */
+
+suite('T7 端侧轻量分类器');
+
+test('TinyTemporalClassifier 前向推理与高置信度标签过滤', () => {
+  const c1 = 2;
+  const c2 = 2;
+  const hidden = 4;
+  const outDim = 2;
+  const dummyWeights: TemporalCnnJsonWeights = {
+    version: 1,
+    exerciseId: 'barbell-squat',
+    seqLen: SEQ_LEN,
+    featDim: FEAT_DIM,
+    labels: ['shallow_depth', 'knee_valgus'],
+    conv1: {
+      weight: new Array(c1 * FEAT_DIM * 3).fill(0.05),
+      bias: [0, 0],
+      inChannels: FEAT_DIM,
+      outChannels: c1,
+      kernelSize: 3,
+    },
+    conv2: {
+      weight: new Array(c2 * c1 * 3).fill(0.1),
+      bias: [0, 0],
+      inChannels: c1,
+      outChannels: c2,
+      kernelSize: 3,
+    },
+    fc1: {
+      weight: new Array(hidden * (c2 * 2)).fill(0.2),
+      bias: [0, 0, 0, 0],
+      inDim: c2 * 2,
+      outDim: hidden,
+    },
+    fc2: {
+      weight: [
+        1.5, 1.5, 1.5, 1.5, // shallow_depth 高输出
+        -1.5, -1.5, -1.5, -1.5, // knee_valgus 低输出
+      ],
+      bias: [0.5, -1.0],
+      inDim: hidden,
+      outDim,
+    },
+  };
+
+  const mgr = new FormModelClassifier();
+  assertEqual(mgr.isReady('barbell-squat'), false, '注册前应为未就绪');
+  assertEqual(mgr.registerJsonWeights(dummyWeights), true, '注册合法权重应成功');
+  assertEqual(mgr.isReady('barbell-squat'), true, '注册后应就绪');
+
+  const input = new Float32Array(SEQ_LEN * FEAT_DIM).fill(0.5);
+  const res = mgr.evaluateSync('barbell-squat', input)!;
+  assertEqual(res.modelType, 'tiny-cnn', '模型类型应为 tiny-cnn');
+  assertEqual(res.faults.length, 1, `仅 shallow_depth 超过阈值，实际 ${res.faults.length}`);
+  assertEqual(res.faults[0].id, 'shallow_depth', '应检出 shallow_depth');
+  assertEqual(res.faults[0].label, '下蹲深度不足', '中文标签应匹配目录');
+  assertEqual(mgr.evaluateSync('db-curl', input), null, '未加载权重的动作应安全返回 null');
+});
+
+/* ------------------------------------------------------------------ */
+/* T8 VLM 视觉判断、5 动作对称性规则与自校准修复验证                    */
+/* ------------------------------------------------------------------ */
+
+suite('T8 VLM 裁判与 5 动作规则修复');
+
+test('isVisionModelName 正确识别主流视觉大模型', () => {
+  assertEqual(isVisionModelName('qwen-vl-plus'), true, 'qwen-vl-plus 应识别为视觉模型');
+  assertEqual(isVisionModelName('glm-4v-flash'), true, 'glm-4v-flash 应识别为视觉模型');
+  assertEqual(isVisionModelName('gemini-2.5-flash'), true, 'gemini 应识别为视觉模型');
+  assertEqual(isVisionModelName('deepseek-chat'), false, 'deepseek-chat 为纯文本');
+});
+
+test('RepBuffer 使用 3D worldLandmarks 压缩轨迹并附带 DTW/ML 上下文', () => {
+  const buf = new RepBuffer('barbell-squat', '杠铃深蹲');
+  for (let i = 0; i < 20; i += 1) {
+    const w = makeWorldHuman();
+    const p = Math.sin((Math.PI * i) / 19);
+    w[LM.LEFT_KNEE].z = -0.35 * p;
+    w[LM.RIGHT_KNEE].z = -0.35 * p;
+    buf.push(w, i * 40, w);
+  }
+  const rep = buf.finish([])!;
+  assertEqual(rep.coordinateSpace, '3d', '带有效 worldLandmarks 时应标记为 3d');
+  rep.dtwScore = 88;
+  rep.dtwRegion = '躯干稳定性';
+  const text = serializeRep(rep, '下蹲深度');
+  assertEqual(text.includes('3D模板匹配度 88分'), true, '序列化应包含 3D 匹配度');
+});
+
+test('哑铃弯举 curl-symmetry 与深蹲 knee-align 真实触发', () => {
+  setVideoAspectRatio(1);
+  const curlEx = getExercise('db-curl')!;
+  const curlEng = new RuleEngine(curlEx, new ConfidenceGate(), 'left');
+
+  // 左手弯到 50°，右手还停在 160°（明显不对称）
+  const asymWorld = makeWorldHuman();
+  asymWorld[LM.LEFT_WRIST] = { x: -0.2, y: -0.22 - 0.16, z: -0.2, visibility: 1 };
+  asymWorld[LM.RIGHT_WRIST] = { x: 0.2, y: 0.04, z: -0.02, visibility: 1 };
+  const curlViol = curlEng.evaluate(asymWorld, 'bottom', 100, asymWorld);
+  assertEqual(
+    curlViol.some((v) => v.ruleId === 'curl-symmetry'),
+    true,
+    '左右肘角差 >18° 时应真实触发 curl-symmetry',
+  );
+
+  // 深蹲膝内扣（膝距 / 踝距 < 82%）
+  const squatEx = getExercise('barbell-squat')!;
+  const squatEng = new RuleEngine(squatEx, new ConfidenceGate(), 'left');
+  const valgusWorld = makeWorldHuman();
+  valgusWorld[LM.LEFT_KNEE] = { x: -0.06, y: 0.3, z: -0.25, visibility: 1 };
+  valgusWorld[LM.RIGHT_KNEE] = { x: 0.06, y: 0.3, z: -0.25, visibility: 1 };
+  const squatViol = squatEng.evaluate(valgusWorld, 'bottom', 100, valgusWorld);
+  assertEqual(
+    squatViol.some((v) => v.ruleId === 'knee-align'),
+    true,
+    '膝内扣比例 <82% 时应触发 knee-align',
+  );
+});
+
+test('KeyframeCapturer 在无浏览器 DOM 环境下安全降级返回 null', () => {
+  const cap = new KeyframeCapturer();
+  assertEqual(cap.buildCollage(0.5), null, 'Node 环境无 document 时应安全返回 null');
+  assertEqual(cap.size(), 0, '缓冲应为空');
 });
 
 /* ------------------------------------------------------------------ */

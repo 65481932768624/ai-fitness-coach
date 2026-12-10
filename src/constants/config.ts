@@ -53,9 +53,16 @@ export function media(file: string): string {
 /** 默认模型路径（本地优先，跟随部署子路径） */
 export const LOCAL_MODEL_PATH = `${BASE_URL}models/pose_landmarker_lite.task`;
 
+/** 高精度模型本地路径（若未自托管则自动回退到 CDN 或 lite） */
+export const LOCAL_FULL_MODEL_PATH = `${BASE_URL}models/pose_landmarker_full.task`;
+
 /** 官方 CDN 模型兜底地址（本地模型缺失时使用） */
 export const CDN_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+/** 官方 CDN 高精度模型地址（3D worldLandmarks 与遮挡抗性显著优于 lite） */
+export const CDN_FULL_MODEL_PATH =
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
 /** MediaPipe WASM 文件根目录（CDN） */
 export const MEDIAPIPE_WASM_ROOT =
@@ -63,6 +70,9 @@ export const MEDIAPIPE_WASM_ROOT =
 
 /** localStorage key 前缀 */
 export const STORAGE_PREFIX = 'fitness_coach.';
+
+/** 姿态模型精度偏好 key（'full' | 'lite'） */
+export const STORAGE_MODEL_TIER_KEY = `${STORAGE_PREFIX}modelTier.v1`;
 
 /** 训练记录存储 key（带版本号） */
 export const STORAGE_SESSIONS_KEY = `${STORAGE_PREFIX}sessions.v1`;
