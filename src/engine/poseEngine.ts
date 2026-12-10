@@ -14,13 +14,16 @@ import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 import type {
   FrameSnapshot,
   FrameSnapshotCallback,
+  FramingStatus,
   HoldSample,
   RepRecord,
   RuleViolation,
   SessionSummary,
 } from '../types/training';
 import { generateId } from '../utils/format';
+import { triggerHaptic } from '../utils/mobileFeedback';
 import { calcJointAngle, getVideoAspectRatio, setVideoAspectRatio } from './angleCalculator';
+import { detectCameraView } from './pose3d';
 import { CanvasRenderer } from './canvasRenderer';
 import { CoachingManager } from './coachingManager';
 import { ConfidenceGate } from './confidenceGate';
@@ -407,6 +410,19 @@ export class PoseEngine {
     this.coaching.setInterval(ms);
   }
 
+  /** 解锁移动端音频上下文并预热高频语音包 */
+  unlockAudio(): void {
+    this.feedback.unlockAudio();
+  }
+
+  /** 播报机位就绪提示音与预录语音 */
+  announceFramingReady(): void {
+    const now = performance.now();
+    this.feedback.playTone('ready');
+    triggerHaptic('ready');
+    this.feedback.forceSpeak('机位已就绪，开始训练', now);
+  }
+
   /** 重播上一条提示 */
   replayLastFeedback(): boolean {
     return this.feedback.replayLast(performance.now());
@@ -517,14 +533,17 @@ export class PoseEngine {
     const swayVerdict = this.sway.push(raw, {
       exerciseId: exId,
       worldLandmarks: rawWorld,
+      timestampMs: now,
     });
     if (swayVerdict) {
+      this.feedback.playTone('fault');
+      triggerHaptic('fault');
       this.pendingPostureViolations.push({
         ruleId: 'sway',
         label: '身体摇晃',
-        severity: 'warn',
+        severity: 'error',
         message: swayVerdict.message,
-        actualAngle: Math.round(swayVerdict.offset),
+        actualAngle: Math.round(Math.max(swayVerdict.offset, swayVerdict.amplitude)),
         targetRange: [0, 12],
         timestampMs: now,
       });
@@ -534,13 +553,16 @@ export class PoseEngine {
       exerciseId: exId,
       phase: this.repCounter?.getPhase(),
       aspectRatio: getVideoAspectRatio(),
-      repeatCooldownFrames: 90,
+      timestampMs: now,
+      repeatCooldownMs: 2400,
     });
     if (shrugVerdict) {
+      this.feedback.playTone('fault');
+      triggerHaptic('fault');
       this.pendingPostureViolations.push({
         ruleId: 'shrug',
         label: '耸肩借力',
-        severity: 'warn',
+        severity: 'error',
         message: shrugVerdict.message,
         actualAngle: Math.abs(shrugVerdict.deltaL),
         targetRange: [0, 15],
@@ -774,6 +796,10 @@ export class PoseEngine {
       this.currentRepViolations = [];
       this.lastRepEndMs = now;
 
+      // 计次轻音效 + 手机触觉反馈
+      this.feedback.playTone('rep');
+      triggerHaptic('rep');
+
       /*
        * 喂校准器并自动应用：前 3 次完成时生成个人校准档案并更新规则区间。
        */
@@ -875,6 +901,7 @@ export class PoseEngine {
       is3D: Boolean(validWorld),
       dtwScore: this.lastDtwScore,
       mlAlerts: this.lastMlAlerts.length > 0 ? [...this.lastMlAlerts] : undefined,
+      framing: computeFramingStatus(landmarks, getVideoAspectRatio()),
     });
   }
 
@@ -1191,8 +1218,15 @@ export class PoseEngine {
       this.keyframeCapturer.reset();
       return;
     }
-    // 频率控制：一直很干净就降低调用频率，省钱
-    if (!this.judgeScheduler.shouldJudge()) {
+    // 智能事件触发策略：
+    // - 端侧检出错误 / DTW 偏低(<78) / 模型预警 → 立即抽检复核；
+    // - 全程干净时仅在第 1 次和每 3 次抽检（节省约 70% VLM Token，不拖慢动作节奏）
+    const hasLocalIssue =
+      ruleViolations.length > 0 ||
+      (dtwRes !== undefined && dtwRes.similarityScore < 78) ||
+      Boolean(mlFaults && mlFaults.length > 0);
+    const periodicCheck = repIndex === 1 || repIndex % 3 === 0;
+    if ((!hasLocalIssue && !periodicCheck) || !this.judgeScheduler.shouldJudge()) {
       this.repBuffer.reset();
       this.keyframeCapturer.reset();
       return;
@@ -1277,4 +1311,48 @@ export class PoseEngine {
         this.judgeInFlight = false;
       });
   }
+}
+
+/** 评估当前 33 点在画面中的取景与机位健康度（开练前 3 秒引导使用） */
+function computeFramingStatus(landmarks: Landmark[], aspectRatio: number): FramingStatus {
+  const nose = landmarks[0];
+  const ls = landmarks[11];
+  const rs = landmarks[12];
+  const lh = landmarks[23];
+  const rh = landmarks[24];
+
+  const upperBodyOk = Boolean(
+    nose &&
+      ls &&
+      rs &&
+      Math.min(nose.visibility, ls.visibility, rs.visibility) >= 0.5 &&
+      nose.y >= 0.06 &&
+      ls.y <= 0.82 &&
+      rs.y <= 0.82,
+  );
+  const hipsOk = Boolean(
+    lh &&
+      rh &&
+      Math.min(lh.visibility, rh.visibility) >= 0.5 &&
+      lh.y <= 0.88 &&
+      rh.y <= 0.88,
+  );
+  const centerX = ls && rs ? (ls.x + rs.x) * 0.5 : 0.5;
+  const centeredOk = upperBodyOk && centerX >= 0.22 && centerX <= 0.78;
+
+  const view = detectCameraView(landmarks, aspectRatio);
+  const viewLabel: FramingStatus['viewLabel'] =
+    view === 'front' ? '正面' : view === 'side' ? '侧面' : '斜45°';
+
+  const ready = upperBodyOk && hipsOk && centeredOk;
+  let hint = '机位完美，准备开练！';
+  if (!upperBodyOk) {
+    hint = '请将头部和双肩完整放入取景框内';
+  } else if (!hipsOk) {
+    hint = '请向后退半步，让髋部完整入画';
+  } else if (!centeredOk) {
+    hint = '请往画面中央微调站位';
+  }
+
+  return { upperBodyOk, hipsOk, centeredOk, viewLabel, ready, hint };
 }

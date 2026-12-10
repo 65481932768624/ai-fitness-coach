@@ -12,6 +12,7 @@
 
 import { FEEDBACK_MIN_INTERVAL_MS } from '../constants/config';
 import type { RuleViolation } from '../types/training';
+import { AudioCuePlayer, type ToneKind } from './audioCuePlayer';
 
 export class FeedbackManager {
   private minIntervalMs: number;
@@ -21,6 +22,7 @@ export class FeedbackManager {
   private rate: number;
   private lastText: string | null;
   private lang: string;
+  private cuePlayer: AudioCuePlayer;
 
   /**
    * @param minIntervalMs 同文案去重间隔（ms），默认 FEEDBACK_MIN_INTERVAL_MS
@@ -33,11 +35,28 @@ export class FeedbackManager {
     this.rate = 1.05;
     this.lastText = null;
     this.lang = 'zh-CN';
+    this.cuePlayer = new AudioCuePlayer();
   }
 
-  /** 检测浏览器是否支持语音合成 */
+  /** 检测浏览器是否支持语音播报（原生 speechSynthesis 或预录 Audio 任一可用） */
   static isSupported(): boolean {
-    return typeof window !== 'undefined' && 'speechSynthesis' in window;
+    return (
+      typeof window !== 'undefined' &&
+      ('speechSynthesis' in window || AudioCuePlayer.isAudioAvailable())
+    );
+  }
+
+  /** 解锁移动端音频上下文并预热高频语音包 */
+  unlockAudio(): void {
+    this.cuePlayer.unlock();
+  }
+
+  /** 播放极短轻量音效（计次成功 / 错误提醒 / 机位就绪） */
+  playTone(kind: ToneKind): void {
+    if (!this.enabled) {
+      return;
+    }
+    this.cuePlayer.playTone(kind, this.volume);
   }
 
   /**
@@ -86,7 +105,23 @@ export class FeedbackManager {
     }
 
     try {
-      // 避免队列堆积：仅保留最新一条
+      // 优先命中预录高清中文教练语音包（手机端零延迟、音质自然、无 TTS 兼容坑）
+      if (this.cuePlayer.playCue(text, this.volume, this.rate)) {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+        this.lastSpokenAt.set(text, timestampMs);
+        this.lastText = text;
+        this.pruneMap(timestampMs);
+        return true;
+      }
+
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        return false;
+      }
+
+      // 动态长文案回退 Web Speech API，避免队列堆积仅保留最新一条
+      this.cuePlayer.stop();
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = this.lang;
@@ -133,8 +168,11 @@ export class FeedbackManager {
   /** 语音开关 */
   setEnabled(value: boolean): void {
     this.enabled = value;
-    if (!value && FeedbackManager.isSupported()) {
-      window.speechSynthesis.cancel();
+    if (!value) {
+      this.cuePlayer.stop();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
     }
   }
 
@@ -157,7 +195,8 @@ export class FeedbackManager {
   reset(): void {
     this.lastSpokenAt.clear();
     this.lastText = null;
-    if (FeedbackManager.isSupported()) {
+    this.cuePlayer.stop();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
   }

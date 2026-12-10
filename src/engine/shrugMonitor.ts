@@ -290,12 +290,18 @@ export class ShrugMonitor {
     };
   }
 
-  /** 增强版双条件耸肩检测状态（抗低头/抬头误报） */
-  private enhNeckBuf: number[] = [];
-  private enhTorsoBuf: number[] = [];
-  private enhAsymBuf: number[] = [];
-  private enhStreak = 0;
-  private enhCooldown = 0;
+  /** 增强版双条件耸肩检测状态（抗低头/抬头误报 + 时间窗归一化） */
+  private enhNeckBuf: Array<{ v: number; t: number }> = [];
+  private enhShYBuf: Array<{ v: number; t: number }> = [];
+  private enhFaceYBuf: Array<{ v: number; t: number }> = [];
+  private enhTorsoLenBuf: Array<{ v: number; t: number }> = [];
+  private enhShWidthBuf: Array<{ v: number; t: number }> = [];
+  private enhShWidthRatioBuf: Array<{ v: number; t: number }> = [];
+  private enhAsymBuf: Array<{ v: number; t: number }> = [];
+  private enhStreakMs = 0;
+  private enhLastTs = -1;
+  private enhSynthClock = 0;
+  private enhCooldownUntilMs = 0;
   private enhAnnounced = false;
 
   reset(): void {
@@ -307,23 +313,30 @@ export class ShrugMonitor {
     this.armedR = true;
     this.announced = false;
     this.enhNeckBuf = [];
-    this.enhTorsoBuf = [];
+    this.enhShYBuf = [];
+    this.enhFaceYBuf = [];
+    this.enhTorsoLenBuf = [];
+    this.enhShWidthBuf = [];
+    this.enhShWidthRatioBuf = [];
     this.enhAsymBuf = [];
-    this.enhStreak = 0;
-    this.enhCooldown = 0;
+    this.enhStreakMs = 0;
+    this.enhLastTs = -1;
+    this.enhSynthClock = 0;
+    this.enhCooldownUntilMs = 0;
     this.enhAnnounced = false;
   }
 
   /**
-   * 增强版双条件抗误报耸肩检测（实拍 12 视频标定）。
+   * 增强版双条件抗误报耸肩检测（实拍 16 视频标定 + 物理时间窗归一化）。
    *
-   * 解决旧版只看耳肩距失败的根因：
+   * 核心物理判据（免疫低头误报、宽松衣物髋点漂移、转身与走近镜头）：
    * 1. 仅在需要沉肩发力的动作启用：侧平举 / 高位下拉 / 弯举（深蹲与卧推跳过）；
-   * 2. 高位下拉在顶端伸展（top）阶段肩胛自然上回旋，跳过不判；
+   * 2. 高位下拉仅在底部收背（bottom）阶段判定；
    * 3. **双条件锁**：必须同时满足
-   *    (a) 颈肩距相对躯干长度压缩 ≥ 15%，且
-   *    (b) 肩相对髋的躯干高度上提 ≥ 4.5%（或左右肩单侧高低差突变 ≥ 12%），
-   *    低头/抬头只会让(a)变化而(b)不变，100% 过滤头部移动假阳性！
+   *    (a) 尺度不变颈肩比压缩 ≥ 16%（侧平举扣除温和自然外展补偿 8%）；
+   *    (b) 肩部在画面垂直方向真实上提 ≥ 4.5% 躯干长（或单侧高低肩突变 ≥ 6%），
+   *        且肩上提贡献 > 头部下移 × 1.15（100% 过滤低头看手机/看地面假阳性）；
+   * 4. 全部窗口与确认时长按真实时间戳 `dt` 归一化，15fps 与 30fps 表现一致。
    */
   pushEnhanced(
     landmarks: Landmark[],
@@ -331,7 +344,9 @@ export class ShrugMonitor {
       exerciseId?: string;
       phase?: string;
       aspectRatio?: number;
+      timestampMs?: number;
       repeatCooldownFrames?: number;
+      repeatCooldownMs?: number;
     },
   ): ShrugVerdict | null {
     const exId = opts?.exerciseId;
@@ -343,9 +358,22 @@ export class ShrugMonitor {
     ) {
       return null;
     }
+
+    // 时间戳归一化（兼容未传 timestampMs 的历史单测，默认按 30fps ≈ 33.33ms 推进）
+    let nowMs: number;
+    if (typeof opts?.timestampMs === 'number' && Number.isFinite(opts.timestampMs)) {
+      nowMs = opts.timestampMs;
+    } else {
+      this.enhSynthClock += 33.333;
+      nowMs = this.enhSynthClock;
+    }
+    const dtMs =
+      this.enhLastTs >= 0 ? Math.max(1, Math.min(200, nowMs - this.enhLastTs)) : 33.333;
+    this.enhLastTs = nowMs;
+
     // 高位下拉仅在底部收背阶段判耸肩（顶端/移动期手臂高举时肩胛自然上回旋）
     if (exId === 'wide-pulldown' && opts?.phase !== undefined && opts.phase !== 'bottom') {
-      this.enhStreak = 0;
+      this.enhStreakMs = 0;
       return null;
     }
     if (landmarks.length < 33) {
@@ -362,9 +390,9 @@ export class ShrugMonitor {
     if (Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility) < 0.5) {
       return null;
     }
-    // 髋部出画（近景弯举等场景 y>0.94）时 MediaPipe 估算髋点漂移极大，跳过防误报
+    // 髋部出画（极近景特写 y>0.94）时 MediaPipe 估算髋点漂移极大，跳过防误报
     if (lh.y > 0.94 || rh.y > 0.94) {
-      this.enhStreak = 0;
+      this.enhStreakMs = 0;
       return null;
     }
 
@@ -387,9 +415,9 @@ export class ShrugMonitor {
     }
 
     const ar = opts?.aspectRatio ?? 1;
-    const shMidX = ((ls.x + rs.x) * 0.5) * ar;
+    const shMidX = (ls.x + rs.x) * 0.5 * ar;
     const shMidY = (ls.y + rs.y) * 0.5;
-    const hpMidX = ((lh.x + rh.x) * 0.5) * ar;
+    const hpMidX = (lh.x + rh.x) * 0.5 * ar;
     const hpMidY = (lh.y + rh.y) * 0.5;
     const torsoLen = Math.hypot(shMidX - hpMidX, shMidY - hpMidY);
     if (torsoLen < 0.08) {
@@ -400,12 +428,11 @@ export class ShrugMonitor {
     if (neckRatio <= 0.03) {
       return null;
     }
-    // 抗缩放/走近镜头：用肩宽归一化躯干长度（正面/斜拍走近时二者等比放大，比值不变；真耸肩肩上提而肩宽不变，比值增大）
     const shWidth = Math.hypot((ls.x - rs.x) * ar, ls.y - rs.y);
-    const torsoMetric = shWidth > torsoLen * 0.35 ? torsoLen / shWidth : torsoLen;
+    const shWidthRatio = shWidth / torsoLen;
     const asymRatio = Math.abs(ls.y - rs.y) / torsoLen;
 
-    // 侧平举肩肱节律补偿：双臂外展到 90° 时三角肌与锁骨自然上提，扣除自然抬升量避免正常侧平举误报
+    // 侧平举温和肩肱节律补偿（实测真人不耸肩外展至 85° 时肩上提仅 1-3%，真耸肩达 10-11%）
     let abductFactor = 0;
     if (exId === 'db-lateral-raise') {
       const le = landmarks[13];
@@ -427,57 +454,80 @@ export class ShrugMonitor {
       }
     }
 
-    const winSize = 25;
-    const baseReady = this.enhNeckBuf.length >= winSize && this.enhTorsoBuf.length >= winSize;
-    const baseNeck = baseReady ? median(this.enhNeckBuf) : neckRatio;
-    const baseTorso = baseReady ? median(this.enhTorsoBuf) : torsoMetric;
-    const baseAsym = baseReady ? median(this.enhAsymBuf) : asymRatio;
+    const minBaselineSamples = 14;
+    const maxBaselineSamples = 25;
+    const baselineSpanMs = 1100;
+    const baseReady =
+      this.enhNeckBuf.length >= minBaselineSamples &&
+      this.enhShYBuf.length >= minBaselineSamples;
+
+    const baseNeck = baseReady ? medianTimed(this.enhNeckBuf) : neckRatio;
+    const baseShY = baseReady ? medianTimed(this.enhShYBuf) : shMidY;
+    const baseFaceY = baseReady ? medianTimed(this.enhFaceYBuf) : faceY;
+    const baseTorsoLen = baseReady ? medianTimed(this.enhTorsoLenBuf) : torsoLen;
+    const baseShWidth = baseReady ? medianTimed(this.enhShWidthBuf) : shWidth;
+    const baseShWidthRatio = baseReady ? medianTimed(this.enhShWidthRatioBuf) : shWidthRatio;
+    const baseAsym = baseReady ? medianTimed(this.enhAsymBuf) : asymRatio;
 
     const rawNeckDrop = (baseNeck - neckRatio) / Math.max(baseNeck, 0.05);
-    const rawTorsoRise = (torsoMetric - baseTorso) / Math.max(baseTorso, 0.05);
-    const effNeckDrop = rawNeckDrop - 0.46 * abductFactor;
-    const effTorsoRise = rawTorsoRise - 0.18 * abductFactor;
+    const shRise = (baseShY - shMidY) / Math.max(baseTorsoLen, 0.05);
+    const headDrop = (faceY - baseFaceY) / Math.max(baseTorsoLen, 0.05);
+    const zoomRatio = baseShWidth > 0.03 ? shWidth / baseShWidth : 1;
+    const yawShift = Math.abs(shWidthRatio - baseShWidthRatio);
     const asymDelta = asymRatio - baseAsym;
 
-    // 分离更新基线：低头不污染 baseNeck，走近镜头不锁死 baseTorso
-    if (!baseReady || (effNeckDrop < 0.1 && abductFactor < 0.2)) {
-      this.enhNeckBuf.push(neckRatio);
-      if (this.enhNeckBuf.length > winSize) this.enhNeckBuf.shift();
+    const effNeckDrop = rawNeckDrop - 0.08 * abductFactor;
+    const effShRise = shRise - 0.02 * abductFactor;
+
+    const headNotNodding = headDrop < 0.055 && shRise > headDrop * 1.15;
+    const bilateralShrug = effNeckDrop >= 0.16 && effShRise >= 0.045 && headNotNodding;
+    const unilateralShrug =
+      effNeckDrop >= 0.16 &&
+      asymDelta >= 0.06 &&
+      effShRise >= 0.025 &&
+      headDrop < 0.055 &&
+      yawShift < 0.14;
+    const isZoomOrTurn = zoomRatio > 1.2 || yawShift > 0.22;
+    const isShrugFrame = !isZoomOrTurn && (bilateralShrug || unilateralShrug);
+
+    // 分离更新基线：低头不污染 baseNeck；走近镜头/转身时主动跟随避免锁死；真耸肩时冻结基线
+    if (!baseReady || isZoomOrTurn || (effNeckDrop < 0.1 && abductFactor < 0.25)) {
+      pushTimed(this.enhNeckBuf, neckRatio, nowMs, maxBaselineSamples, baselineSpanMs);
     }
-    const likelyShrugging = effNeckDrop >= 0.1 && (effTorsoRise >= 0.035 || asymDelta >= 0.05);
-    if (!baseReady || (!likelyShrugging && abductFactor < 0.2)) {
-      this.enhTorsoBuf.push(torsoMetric);
-      this.enhAsymBuf.push(asymRatio);
-      if (this.enhTorsoBuf.length > winSize) this.enhTorsoBuf.shift();
-      if (this.enhAsymBuf.length > winSize) this.enhAsymBuf.shift();
+    if (!baseReady || isZoomOrTurn || (!isShrugFrame && effNeckDrop < 0.12 && abductFactor < 0.25)) {
+      pushTimed(this.enhShYBuf, shMidY, nowMs, maxBaselineSamples, baselineSpanMs);
+      pushTimed(this.enhFaceYBuf, faceY, nowMs, maxBaselineSamples, baselineSpanMs);
+      pushTimed(this.enhTorsoLenBuf, torsoLen, nowMs, maxBaselineSamples, baselineSpanMs);
+      pushTimed(this.enhShWidthBuf, shWidth, nowMs, maxBaselineSamples, baselineSpanMs);
+      pushTimed(this.enhShWidthRatioBuf, shWidthRatio, nowMs, maxBaselineSamples, baselineSpanMs);
+      pushTimed(this.enhAsymBuf, asymRatio, nowMs, maxBaselineSamples, baselineSpanMs);
     }
 
     if (!baseReady) {
       return null;
     }
 
-    const cooldownLimit = opts?.repeatCooldownFrames ?? 90;
+    const cooldownMs =
+      opts?.repeatCooldownMs ??
+      (opts?.repeatCooldownFrames !== undefined ? opts.repeatCooldownFrames * 33.333 : 2400);
     if (this.enhAnnounced) {
-      this.enhCooldown += 1;
-      if (this.enhCooldown >= cooldownLimit) {
+      if (nowMs >= this.enhCooldownUntilMs) {
         this.enhAnnounced = false;
-        this.enhCooldown = 0;
-        this.enhStreak = 0;
+        this.enhStreakMs = 0;
       } else {
         return null;
       }
     }
 
-    // 双条件锁：有效颈肩距压缩 ≥ 15%，且（有效肩-髋拉长 ≥ 4.5% 或 单侧高低肩突变 ≥ 6%）
-    const isShrugFrame = effNeckDrop >= 0.15 && (effTorsoRise >= 0.045 || asymDelta >= 0.06);
-    this.enhStreak = isShrugFrame ? this.enhStreak + 1 : 0;
+    this.enhStreakMs = isShrugFrame ? this.enhStreakMs + dtMs : 0;
 
-    if (this.enhStreak < 8) {
+    // 连续确认 220ms（30fps 约 7 帧，15fps 约 4 帧），兼顾路演即时感与抗单帧抖动
+    if (this.enhStreakMs < 220) {
       return null;
     }
 
     this.enhAnnounced = true;
-    this.enhCooldown = 0;
+    this.enhCooldownUntilMs = nowMs + cooldownMs;
 
     let side: ShrugVerdict['side'] = 'both';
     if (asymDelta >= 0.06) {
@@ -494,11 +544,28 @@ export class ShrugMonitor {
     return {
       kind: 'shrug',
       deltaL: Math.round(-effNeckDrop * 100),
-      deltaR: Math.round(effTorsoRise * 100),
+      deltaR: Math.round(effShRise * 100),
       side,
       message,
     };
   }
+}
+
+function pushTimed(
+  buf: Array<{ v: number; t: number }>,
+  v: number,
+  t: number,
+  maxLen: number,
+  maxSpanMs: number,
+): void {
+  buf.push({ v, t });
+  while (buf.length > maxLen || (buf.length > 15 && t - buf[0].t > maxSpanMs)) {
+    buf.shift();
+  }
+}
+
+function medianTimed(buf: Array<{ v: number; t: number }>): number {
+  return median(buf.map((item) => item.v));
 }
 
 /** 中位数 */

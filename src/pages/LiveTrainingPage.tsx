@@ -13,6 +13,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat,
 import { CameraView } from '../components/CameraView';
 import { ControlBar } from '../components/ControlBar';
 import { FeedbackBar } from '../components/FeedbackBar';
+import { FramingGuideOverlay } from '../components/FramingGuideOverlay';
 import { Layout } from '../components/Layout';
 import { StatusBanner, type StatusBannerKind } from '../components/StatusBanner';
 import { TrainingHUD } from '../components/TrainingHUD';
@@ -26,6 +27,7 @@ import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
 import { makeSessionId, storage } from '../services/storage';
 import { useSpeech } from '../hooks/useSpeech';
 import { formatDuration, formatPercent } from '../utils/format';
+import { acquireScreenWakeLock } from '../utils/mobileFeedback';
 
 /** 模式中文名 */
 const MODE_TEXT: Record<ExerciseConfig['mode'], string> = {
@@ -71,7 +73,87 @@ export function LiveTrainingPage(): JSX.Element {
   const [aiResult, setAiResult] = useState<JudgeResult | null>(null);
   const [modelTier, setModelTier] = useState<PoseModelTier>(() => loadModelTier());
   const [sampleExportNotice, setSampleExportNotice] = useState<string | null>(null);
+  const [framingDismissed, setFramingDismissed] = useState<boolean>(false);
+  const [framingProgress, setFramingProgress] = useState<number>(0);
+  const framingReadySinceRef = useRef<number | null>(null);
+  const [stickyAlert, setStickyAlert] = useState<{ label: string; message: string } | null>(null);
+  const stickyAlertTimerRef = useRef<number | null>(null);
   const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
+
+  // 手机端训练常亮锁屏保护 + 首次触屏自动解锁预录语音上下文
+  useEffect(() => {
+    if (!engine.isRunning) {
+      return;
+    }
+    const releaseWakeLock = acquireScreenWakeLock();
+    const onFirstPointer = () => {
+      engine.engineRef.current?.unlockAudio();
+    };
+    window.addEventListener('pointerdown', onFirstPointer, { once: true, passive: true });
+    return () => {
+      releaseWakeLock();
+      window.removeEventListener('pointerdown', onFirstPointer);
+    };
+  }, [engine.isRunning, engine.engineRef]);
+
+  // 开练前 3 秒取景框自动就绪计时（连续 1.2s 达标自动放行并播报）
+  useEffect(() => {
+    if (framingDismissed || !engine.isRunning || !engine.isReady) {
+      return;
+    }
+    if (engine.snapshot.repCount > 0) {
+      setFramingDismissed(true);
+      return;
+    }
+    if (engine.snapshot.framing?.ready) {
+      const now = performance.now();
+      if (framingReadySinceRef.current === null) {
+        framingReadySinceRef.current = now;
+      }
+      const progress = Math.min(1, (now - framingReadySinceRef.current) / 1200);
+      setFramingProgress(progress);
+      if (progress >= 1) {
+        setFramingDismissed(true);
+        engine.engineRef.current?.announceFramingReady();
+      }
+    } else {
+      framingReadySinceRef.current = null;
+      setFramingProgress(0);
+    }
+  }, [
+    framingDismissed,
+    engine.isRunning,
+    engine.isReady,
+    engine.snapshot.framing?.ready,
+    engine.snapshot.repCount,
+    engine.engineRef,
+  ]);
+
+  // 路演高对比度核心预警条（耸肩 / 摇晃 / 关键动作错误驻留 2.2s，方便台下评委一眼看清）
+  useEffect(() => {
+    const postureFault =
+      engine.snapshot.violations.find((v) => v.ruleId === 'shrug' || v.ruleId === 'sway') ??
+      engine.snapshot.violations.find((v) => v.severity === 'error');
+    if (!postureFault) {
+      return;
+    }
+    setStickyAlert({ label: postureFault.label, message: postureFault.message });
+    if (stickyAlertTimerRef.current !== null) {
+      window.clearTimeout(stickyAlertTimerRef.current);
+    }
+    stickyAlertTimerRef.current = window.setTimeout(() => {
+      setStickyAlert(null);
+      stickyAlertTimerRef.current = null;
+    }, 2200);
+  }, [engine.snapshot.violations]);
+
+  useEffect(() => {
+    return () => {
+      if (stickyAlertTimerRef.current !== null) {
+        window.clearTimeout(stickyAlertTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const cfg = loadLlmConfig();
@@ -170,6 +252,7 @@ export function LiveTrainingPage(): JSX.Element {
   }, [config, camera.ready, engine]);
 
   const handleToggleRun = useCallback((): void => {
+    engine.engineRef.current?.unlockAudio();
     if (engine.isRunning) {
       engine.pause();
     } else {
@@ -382,6 +465,34 @@ export function LiveTrainingPage(): JSX.Element {
                   kind={bannerKind}
                   message={bannerMessage}
                 />
+                {/* 开练前 3 秒智能机位与取景框校准引导 */}
+                <FramingGuideOverlay
+                  visible={engine.isReady && engine.isRunning && !framingDismissed}
+                  framing={engine.snapshot.framing}
+                  recommendedViewText={
+                    config.camera?.primary === 'front'
+                      ? '正面'
+                      : config.camera?.primary === 'side-45'
+                        ? '斜45° / 正面'
+                        : '侧面'
+                  }
+                  readyProgress={framingProgress}
+                  onSkip={() => {
+                    engine.engineRef.current?.unlockAudio();
+                    setFramingDismissed(true);
+                  }}
+                />
+                {/* 路演高对比度实时姿态纠错预警条（耸肩 / 摇晃即时弹窗） */}
+                {stickyAlert && framingDismissed ? (
+                  <div className="pointer-events-none absolute inset-x-3 top-14 z-20 flex justify-center sm:top-16">
+                    <div className="flex max-w-[92%] items-center gap-2 rounded-full border border-[#FF6B6B]/60 bg-[#B91C1C]/92 px-4 py-2 text-white shadow-[0_8px_24px_rgba(185,28,28,0.45)] backdrop-blur-md">
+                      <AlertTriangle size={15} className="shrink-0 text-[#FDE047]" strokeWidth={2.4} />
+                      <span className="text-[12.5px] font-semibold tracking-wide sm:text-[13.5px]">
+                        {stickyAlert.label} · {stickyAlert.message}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
                 {/* 3D 感知与 L1 模板匹配状态徽章 */}
                 {engine.snapshot.detected && (
                   <div className="pointer-events-none absolute right-3 top-3 flex flex-wrap justify-end gap-1.5">

@@ -89,6 +89,22 @@ export interface SessionSummary {
   categoryBreakdown?: Record<string, number>;
 }
 
+/** 开练前/监测中的实时机位取景状态 */
+export interface FramingStatus {
+  /** 头部与双肩完整入画 */
+  upperBodyOk: boolean;
+  /** 髋部完整入画（确保耸肩与摇晃检测不漂移） */
+  hipsOk: boolean;
+  /** 人体水平居中 */
+  centeredOk: boolean;
+  /** 当前识别机位 */
+  viewLabel: '正面' | '斜45°' | '侧面';
+  /** 是否全部达标 */
+  ready: boolean;
+  /** 一句话机位调整提示 */
+  hint: string;
+}
+
 /** 引擎每帧对外快照（供 React HUD 消费） */
 export interface FrameSnapshot {
   /** 是否检测到人体 */
@@ -113,6 +129,8 @@ export interface FrameSnapshot {
   dtwScore?: number;
   /** 端侧轻量模型高置信度检出的动作问题标签 */
   mlAlerts?: string[];
+  /** 实时取景框与机位校准状态 */
+  framing?: FramingStatus;
 }
 
 /** 主循环帧回调类型 */

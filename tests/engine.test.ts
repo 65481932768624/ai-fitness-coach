@@ -45,6 +45,7 @@ import { decideCue, inferFatigue, inferPhase, CueTracker } from '../src/engine/c
 
 import { ScoringEngine } from '../src/engine/scoringEngine';
 import { FeedbackManager } from '../src/engine/feedbackManager';
+import { AudioCuePlayer } from '../src/engine/audioCuePlayer';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
 import { squatConfig } from '../src/exercises/squat';
 import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
@@ -3531,6 +3532,124 @@ test('DtwFormEvaluator：5 个实拍标定模板自匹配相似度均 ≥98 分'
       const res = dtw.evaluate(exId, new Float32Array(list[i]))!;
       assertEqual(res.similarityScore >= 98, true, `${exId}#${i} 实拍模板自匹配应 ≥98，实际 ${res.similarityScore}`);
     }
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* T10 路演精修与手机端低帧率/语音包回归                               */
+/* ------------------------------------------------------------------ */
+suite('T10 路演精修与手机端能力回归');
+
+const blankPose = (): Landmark[] =>
+  Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 }));
+
+test('ShrugMonitor.pushEnhanced：15fps 低帧率侧平举真耸肩与宽松裤髋点同步上移仍精准检出', () => {
+  const m = new ShrugMonitor();
+  const makeLatPose = (shShiftY: number, hipShiftY: number, abd: boolean): Landmark[] => {
+    const pts = blankPose();
+    pts[LM.MOUTH_LEFT] = { x: 0.48, y: 0.48, z: 0, visibility: 1 };
+    pts[LM.MOUTH_RIGHT] = { x: 0.52, y: 0.48, z: 0, visibility: 1 };
+    pts[LM.LEFT_SHOULDER] = { x: 0.43, y: 0.56 - shShiftY, z: 0, visibility: 1 };
+    pts[LM.RIGHT_SHOULDER] = { x: 0.57, y: 0.56 - shShiftY, z: 0, visibility: 1 };
+    pts[LM.LEFT_HIP] = { x: 0.45, y: 0.79 - hipShiftY, z: 0, visibility: 1 };
+    pts[LM.RIGHT_HIP] = { x: 0.55, y: 0.79 - hipShiftY, z: 0, visibility: 1 };
+    pts[LM.LEFT_ELBOW] = abd
+      ? { x: 0.25, y: 0.56 - shShiftY, z: 0, visibility: 1 }
+      : { x: 0.40, y: 0.72, z: 0, visibility: 1 };
+    pts[LM.RIGHT_ELBOW] = abd
+      ? { x: 0.75, y: 0.56 - shShiftY, z: 0, visibility: 1 }
+      : { x: 0.60, y: 0.72, z: 0, visibility: 1 };
+    return pts;
+  };
+  let t = 0;
+  // 15fps (dt=66.7ms) 下建立 1 秒基线
+  for (let i = 0; i < 16; i += 1) {
+    m.pushEnhanced(makeLatPose(0, 0, false), {
+      exerciseId: 'db-lateral-raise',
+      aspectRatio: 0.5625,
+      timestampMs: (t += 66.7),
+    });
+  }
+  // 模拟真实侧平举耸肩：肩上提 0.025 (10.8% torso)，髋点也同步漂移上移 0.023
+  let hit: ReturnType<ShrugMonitor['pushEnhanced']> = null;
+  for (let i = 0; i < 6; i += 1) {
+    const v = m.pushEnhanced(makeLatPose(0.025, 0.023, true), {
+      exerciseId: 'db-lateral-raise',
+      aspectRatio: 0.5625,
+      timestampMs: (t += 66.7),
+    });
+    if (v) hit = v;
+  }
+  assertEqual(hit !== null, true, '15fps 下侧平举真耸肩（即使髋点同步上移）应检出');
+  assertEqual(hit!.side, 'both', '应判定为双侧耸肩');
+});
+
+test('SwayMonitor.push：15fps 低帧率侧平举 3D 前后甩腰触发，走近镜头缩放不误报', () => {
+  const m = new SwayMonitor({ repeatCooldownMs: 2400 });
+  const makeStand = (tiltZDeg: number, scale = 1): { lms: Landmark[]; wlms: Landmark[] } => {
+    const lms = blankPose();
+    const halfT = 0.12 * scale;
+    lms[LM.LEFT_SHOULDER] = { x: 0.43, y: 0.62 - halfT, z: 0, visibility: 1 };
+    lms[LM.RIGHT_SHOULDER] = { x: 0.57, y: 0.62 - halfT, z: 0, visibility: 1 };
+    lms[LM.LEFT_HIP] = { x: 0.45, y: 0.62 + halfT, z: 0, visibility: 1 };
+    lms[LM.RIGHT_HIP] = { x: 0.55, y: 0.62 + halfT, z: 0, visibility: 1 };
+    lms[LM.LEFT_KNEE] = { x: 0.45, y: 0.88, z: 0, visibility: 1 };
+    lms[LM.RIGHT_KNEE] = { x: 0.55, y: 0.88, z: 0, visibility: 1 };
+    const wlms = blankPose().map((p) => ({ ...p, x: (p.x - 0.5) * 0.8, y: (p.y - 0.5) * 1.4, z: 0 }));
+    const shZ = Math.tan((tiltZDeg * Math.PI) / 180) * 0.45;
+    wlms[LM.LEFT_SHOULDER] = { x: -0.18, y: -0.45, z: shZ, visibility: 1 };
+    wlms[LM.RIGHT_SHOULDER] = { x: 0.18, y: -0.45, z: shZ, visibility: 1 };
+    wlms[LM.LEFT_HIP] = { x: -0.12, y: 0, z: 0, visibility: 1 };
+    wlms[LM.RIGHT_HIP] = { x: 0.12, y: 0, z: 0, visibility: 1 };
+    return { lms, wlms };
+  };
+
+  let t = 0;
+  // 15fps 建基线
+  for (let i = 0; i < 16; i += 1) {
+    const { lms, wlms } = makeStand(0, 1);
+    m.push(lms, { exerciseId: 'db-lateral-raise', worldLandmarks: wlms, timestampMs: (t += 66.7) });
+  }
+  // 走近镜头（scale 突变 +22%）+ 深度跳变：不应误报
+  let zoomHits = 0;
+  for (let i = 0; i < 6; i += 1) {
+    const { lms, wlms } = makeStand(i % 2 === 0 ? -15 : 15, 1.25);
+    if (m.push(lms, { exerciseId: 'db-lateral-raise', worldLandmarks: wlms, timestampMs: (t += 66.7) })) {
+      zoomHits += 1;
+    }
+  }
+  assertEqual(zoomHits, 0, `走近镜头缩放不应误报摇晃，实际 ${zoomHits}`);
+
+  // 稳定距离下前后甩腰（±12° 高速前后摆，15fps）应检出
+  m.reset();
+  t = 0;
+  for (let i = 0; i < 16; i += 1) {
+    const { lms, wlms } = makeStand(0, 1);
+    m.push(lms, { exerciseId: 'db-lateral-raise', worldLandmarks: wlms, timestampMs: (t += 66.7) });
+  }
+  let bfHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 16; i += 1) {
+    const { lms, wlms } = makeStand(Math.sin(i * 1.1) * 12, 1);
+    const v = m.push(lms, { exerciseId: 'db-lateral-raise', worldLandmarks: wlms, timestampMs: (t += 66.7) });
+    if (v) bfHit = v;
+  }
+  assertEqual(bfHit !== null, true, '15fps 下侧平举前后甩腰应被检出');
+  assertEqual(bfHit!.message.includes('前后晃动'), true, `应提示前后晃动，实际 ${bfHit!.message}`);
+});
+
+test('AudioCuePlayer 预录高清语音包覆盖全部耸肩/摇晃核心纠错口令', () => {
+  const player = new AudioCuePlayer();
+  const requiredCues = [
+    '耸肩借力了，把肩膀沉下去，远离耳朵',
+    '左肩耸起来了，沉肩再发力',
+    '右肩耸起来了，沉肩再发力',
+    '身体前后晃动借力了，收紧核心站稳',
+    '身体歪了，站直，重心放正',
+    '身体在晃动借力了，收紧核心稳住',
+    '机位已就绪，开始训练',
+  ];
+  for (const cue of requiredCues) {
+    assertEqual(player.hasCue(cue), true, `语音包缺少口令：${cue}`);
   }
 });
 

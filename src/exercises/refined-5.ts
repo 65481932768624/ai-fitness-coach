@@ -748,8 +748,8 @@ const BENCHPRESS_REP_COUNTER: RepCounterConfig = {
 
 const CURL_REP_COUNTER: RepCounterConfig = {
   phases: [
-    { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
-    { phase: 'moving', label: '弯举中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [80, 145] } },
+    { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [130, 180] } },
+    { phase: 'moving', label: '弯举中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [80, 130] } },
     { phase: 'bottom', label: '收紧', condition: { triple: TRIPLES.LEFT_ELBOW, range: [0, 80] } },
   ],
   completePhase: 'top',

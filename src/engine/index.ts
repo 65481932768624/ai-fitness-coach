@@ -57,6 +57,8 @@ export { RuleEngine } from './ruleEngine';
 export { RepCounter } from './repCounter';
 export { ScoringEngine } from './scoringEngine';
 export { FeedbackManager } from './feedbackManager';
+export { AudioCuePlayer } from './audioCuePlayer';
+export type { ToneKind } from './audioCuePlayer';
 export { CanvasRenderer } from './canvasRenderer';
 export { PoseEngine } from './poseEngine';
 

@@ -111,24 +111,30 @@ const NOISE_FLOOR_DEG = 0.3;
  *   const verdict = sway.push(landmarks);   // 每帧
  */
 export class SwayMonitor {
-  /** 倾斜角滑动窗口（2D 横向） */
-  private window: number[] = [];
-  /** 直立基线窗口（2D 横向） */
-  private baseBuf: number[] = [];
+  /** 倾斜角滑动窗口（2D 横向，含时间戳） */
+  private window: Array<{ v: number; t: number }> = [];
+  /** 直立基线窗口（2D 横向，含时间戳） */
+  private baseBuf: Array<{ v: number; t: number }> = [];
   /** 3D 前后倾角滑动窗口（用于正面视角抓前后甩腰） */
-  private windowZ: number[] = [];
-  private baseBufZ: number[] = [];
-  private streak = 0;
+  private windowZ: Array<{ v: number; t: number }> = [];
+  private baseBufZ: Array<{ v: number; t: number }> = [];
+  /** 躯干 2D 长度滑动基线（过滤走向/远离手机镜头时的缩放伪 3D 前后倾） */
+  private torsoLenBuf: Array<{ v: number; t: number }> = [];
+  private streakMs = 0;
+  private lastTs = -1;
+  private synthClock = 0;
   private announced = false;
-  private cooldownCounter = 0;
+  private cooldownUntilMs = 0;
 
   private readonly windowSize: number;
   private readonly baselineWindow: number;
+  private readonly windowSpanMs: number;
+  private readonly baselineSpanMs: number;
   private readonly minOffset: number;
   private readonly minAmplitude: number;
   private readonly minAngularVelocity: number;
-  private readonly confirmFrames: number;
-  private readonly repeatCooldownFrames: number;
+  private readonly confirmMs: number;
+  private readonly repeatCooldownMs: number;
   private readonly useGlobalAspectRatio: boolean;
 
   constructor(opts?: {
@@ -139,15 +145,22 @@ export class SwayMonitor {
     minAngularVelocity?: number;
     confirmFrames?: number;
     repeatCooldownFrames?: number;
+    repeatCooldownMs?: number;
     useGlobalAspectRatio?: boolean;
   }) {
     this.windowSize = opts?.windowSize ?? DEFAULT_WINDOW;
     this.baselineWindow = opts?.baselineWindow ?? DEFAULT_BASELINE_WINDOW;
+    this.windowSpanMs = this.windowSize * 33.333;
+    this.baselineSpanMs = this.baselineWindow * 33.333;
     this.minOffset = opts?.minOffsetDeg ?? DEFAULT_MIN_OFFSET_DEG;
     this.minAmplitude = opts?.minAmplitudeDeg ?? DEFAULT_MIN_AMPLITUDE_DEG;
     this.minAngularVelocity = opts?.minAngularVelocity ?? DEFAULT_MIN_ANGULAR_VELOCITY;
-    this.confirmFrames = opts?.confirmFrames ?? DEFAULT_CONFIRM_FRAMES;
-    this.repeatCooldownFrames = opts?.repeatCooldownFrames ?? Infinity;
+    this.confirmMs = (opts?.confirmFrames ?? DEFAULT_CONFIRM_FRAMES) * 33.333;
+    this.repeatCooldownMs =
+      opts?.repeatCooldownMs ??
+      (opts?.repeatCooldownFrames !== undefined
+        ? opts.repeatCooldownFrames * 33.333
+        : Infinity);
     this.useGlobalAspectRatio = opts?.useGlobalAspectRatio ?? false;
   }
 
@@ -155,17 +168,29 @@ export class SwayMonitor {
    * 喂一帧。返回判定或 null。
    *
    * 躯干中线 = 肩中点 → 髋中点。
-   * 支持动作上下文过滤（如卧推跳过、深蹲/下拉跳过静态侧倾只抓剧烈晃动），
-   * 以及弯举/侧平举正面机位下的 3D 前后甩腰检测。
+   * 支持动作上下文过滤（如卧推跳过、深蹲/下拉跳过静态侧倾只抓剧烈晃动）、
+   * 物理时间窗归一化（15fps/30fps 一致）、以及弯举/侧平举正面机位下的 3D 前后甩腰检测。
    */
   push(
     landmarks: Landmark[],
-    opts?: { exerciseId?: string; worldLandmarks?: Landmark[] },
+    opts?: { exerciseId?: string; worldLandmarks?: Landmark[]; timestampMs?: number },
   ): SwayVerdict | null {
     // 卧推为仰卧动作，不存在站姿身体摇晃
     if (opts?.exerciseId === 'benchpress') {
       return null;
     }
+
+    // 物理时间戳归一化（兼容不传 timestampMs 的历史单测，默认按 30fps ≈ 33.33ms 推进）
+    let nowMs: number;
+    if (typeof opts?.timestampMs === 'number' && Number.isFinite(opts.timestampMs)) {
+      nowMs = opts.timestampMs;
+    } else {
+      this.synthClock += 33.333;
+      nowMs = this.synthClock;
+    }
+    const dtMs =
+      this.lastTs >= 0 ? Math.max(1, Math.min(200, nowMs - this.lastTs)) : 33.333;
+    this.lastTs = nowMs;
 
     if (landmarks.length < 33) {
       return null;
@@ -195,19 +220,19 @@ export class SwayMonitor {
     }
     const tilt = (Math.atan2(dx, dy) * 180) / Math.PI;
 
-    // 维护 2D 窗口
-    this.window.push(tilt);
-    if (this.window.length > this.windowSize) {
-      this.window.shift();
-    }
-    this.baseBuf.push(tilt);
-    if (this.baseBuf.length > this.baselineWindow) {
-      this.baseBuf.shift();
-    }
+    // 维护 2D 物理时间窗口
+    pushTimedVal(this.window, tilt, nowMs, this.windowSize, this.windowSpanMs);
+    pushTimedVal(this.baseBuf, tilt, nowMs, this.baselineWindow, this.baselineSpanMs);
 
-    // 同步维护 3D 前后倾角窗口（抓正面站姿前后甩腰借力；需全身/半身完整入镜且非牧师凳坐姿）
+    // 同步维护 3D 前后倾角窗口（抓正面站姿前后甩腰借力；需全身/半身完整入镜、非走近/远离镜头、非牧师凳坐姿）
     const world = opts?.worldLandmarks;
     const torso2D = Math.hypot(dx, dy);
+    const shWidth2D = Math.hypot((ls.x - rs.x) * ar, ls.y - rs.y);
+    pushTimedVal(this.torsoLenBuf, torso2D, nowMs, this.baselineWindow, this.baselineSpanMs);
+    const baseTorso2D =
+      this.torsoLenBuf.length >= 6 ? median(this.torsoLenBuf.map((p) => p.v)) : torso2D;
+    const isWalkingZoom =
+      baseTorso2D > 0.05 && Math.abs(torso2D - baseTorso2D) / baseTorso2D > 0.13;
     const hipsInFrame = lh.y <= 0.88 && rh.y <= 0.88 && torso2D <= 0.48;
     const lk = landmarks[25];
     const rk = landmarks[26];
@@ -227,9 +252,11 @@ export class SwayMonitor {
     }
     // 坐姿牧师凳弯举身体紧贴托板，跳过站姿摇晃判定
     if (opts?.exerciseId === 'db-curl' && !standingLike) {
-      this.streak = 0;
+      this.streakMs = 0;
       return null;
     }
+
+    const minBaseSamples = Math.min(this.baselineWindow, 14);
     let hasZ = false;
     if (hipsInFrame && standingLike && hasValidWorldLandmarks(world)) {
       const wls = world[11];
@@ -243,32 +270,29 @@ export class SwayMonitor {
       const wDy = Math.abs(wShY - wHpY);
       if (wDy > 0.08) {
         const tiltZ = (Math.atan2(wShZ - wHpZ, wDy) * 180) / Math.PI;
-        this.windowZ.push(tiltZ);
-        if (this.windowZ.length > this.windowSize) {
-          this.windowZ.shift();
-        }
-        this.baseBufZ.push(tiltZ);
-        if (this.baseBufZ.length > this.baselineWindow) {
-          this.baseBufZ.shift();
-        }
-        hasZ = this.baseBufZ.length >= this.baselineWindow;
+        pushTimedVal(this.windowZ, tiltZ, nowMs, this.windowSize, this.windowSpanMs);
+        pushTimedVal(this.baseBufZ, tiltZ, nowMs, this.baselineWindow, this.baselineSpanMs);
+        hasZ =
+          this.baseBufZ.length >= minBaseSamples &&
+          (this.baseBufZ.length >= this.baselineWindow ||
+            nowMs - this.baseBufZ[0].t >= this.baselineSpanMs * 0.75);
       }
     }
 
-    // 基线窗口不满时先攒数据
-    if (this.baseBuf.length < this.baselineWindow) {
+    // 基线窗口不满时先攒数据（兼顾低帧率：满时间窗或满帧数任一即可就绪）
+    const baseReady =
+      this.baseBuf.length >= this.baselineWindow ||
+      (this.baseBuf.length >= minBaseSamples &&
+        nowMs - this.baseBuf[0].t >= this.baselineSpanMs * 0.75);
+    if (!baseReady) {
       return null;
     }
 
-    // 冷却计数：允许每 3 秒左右复报一次，而不是整场只报一次
+    // 冷却计数：允许按设定冷却时间复报，而不是整场只报一次
     if (this.announced) {
-      if (Number.isFinite(this.repeatCooldownFrames)) {
-        this.cooldownCounter += 1;
-        if (this.cooldownCounter >= this.repeatCooldownFrames) {
-          this.announced = false;
-          this.cooldownCounter = 0;
-          this.streak = 0;
-        }
+      if (Number.isFinite(this.repeatCooldownMs) && nowMs >= this.cooldownUntilMs) {
+        this.announced = false;
+        this.streakMs = 0;
       }
       if (this.announced) {
         return null;
@@ -279,17 +303,26 @@ export class SwayMonitor {
     let activeStats = stats2D;
     let isBackForth = false;
 
+    const isLat = opts?.exerciseId === 'db-lateral-raise';
+    const isCurl = opts?.exerciseId === 'db-curl';
+    const frontFacingEnough = torso2D > 1e-6 && shWidth2D / torso2D >= 0.45;
+
     if (
       hasZ &&
-      (opts?.exerciseId === 'db-curl' || opts?.exerciseId === 'db-lateral-raise') &&
+      !isWalkingZoom &&
+      (isLat || (isCurl && frontFacingEnough)) &&
       this.windowZ.length >= 6
     ) {
-      const latestZ = this.windowZ[this.windowZ.length - 1];
+      const latestZ = this.windowZ[this.windowZ.length - 1].v;
       const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ);
-      // 12 视频实测：正常侧平举/弯举单目深度波动可达 13°/1.6°/帧；真站姿前后甩腰摆幅 ≥22° 且角速度 ≥2.8°/帧
+      // 16 视频实测：
+      // - 侧平举正常/仅耸肩 ampZ≤13°, velZ≤1.52；真实前后甩腰 ampZ=18-26°, velZ=1.88-2.31
+      // - 弯举受前臂近景遮挡深度波动更大，维持 ampZ≥22°, velZ≥2.8
+      const zAmpThr = isLat ? 17.5 : 22;
+      const zVelThr = isLat ? 1.7 : Math.max(2.8, this.minAngularVelocity * 2.2);
       if (
-        statsZ.amplitude >= Math.max(22, activeStats.amplitude * 1.35) &&
-        statsZ.angularVelocity >= Math.max(2.8, this.minAngularVelocity * 2.2)
+        statsZ.amplitude >= Math.max(zAmpThr, activeStats.amplitude * 1.25) &&
+        statsZ.angularVelocity >= zVelThr
       ) {
         activeStats = statsZ;
         isBackForth = true;
@@ -298,18 +331,25 @@ export class SwayMonitor {
 
     const dynamicOnly =
       opts?.exerciseId === 'barbell-squat' || opts?.exerciseId === 'wide-pulldown';
-    const isCurl = opts?.exerciseId === 'db-curl';
-    const offsetFloor = isCurl ? Math.max(this.minOffset, 11) : this.minOffset;
+    const offsetFloor = isCurl
+      ? Math.max(this.minOffset, 9.5)
+      : isLat
+        ? Math.min(this.minOffset, 7.5)
+        : this.minOffset;
     const ampFloor = dynamicOnly
       ? this.minAmplitude + 3
       : isCurl
-        ? Math.max(this.minAmplitude, 13.5)
-        : this.minAmplitude;
+        ? Math.max(this.minAmplitude, 15.2)
+        : isLat
+          ? Math.min(this.minAmplitude, 8.5)
+          : this.minAmplitude;
     const velFloor = dynamicOnly
       ? this.minAngularVelocity * 1.35
       : isCurl
-        ? Math.max(this.minAngularVelocity, 1.65)
-        : this.minAngularVelocity;
+        ? Math.min(this.minAngularVelocity, 1.0)
+        : isLat
+          ? Math.min(this.minAngularVelocity, 0.9)
+          : this.minAngularVelocity;
 
     let reason: SwayVerdict['reason'] | null = null;
     if (!dynamicOnly && !isBackForth && activeStats.offset >= offsetFloor) {
@@ -321,15 +361,15 @@ export class SwayMonitor {
     }
 
     if (reason === null) {
-      this.streak = 0;
+      this.streakMs = 0;
       return null;
     }
-    this.streak += 1;
-    if (this.streak < this.confirmFrames) {
+    this.streakMs += dtMs;
+    if (this.streakMs + 1e-6 < this.confirmMs) {
       return null;
     }
     this.announced = true;
-    this.cooldownCounter = 0;
+    this.cooldownUntilMs = nowMs + this.repeatCooldownMs;
 
     return {
       kind: 'sway',
@@ -342,27 +382,36 @@ export class SwayMonitor {
         ? '身体前后晃动借力了，收紧核心站稳'
         : reason === 'offset'
           ? '身体歪了，站直，重心放正'
-          : '身体在左右晃，收紧核心稳住，把动作放慢',
+          : '身体在晃动借力了，收紧核心稳住',
     };
   }
 
   private computeAxisStats(
-    win: number[],
-    base: number[],
+    win: Array<{ v: number; t: number }>,
+    base: Array<{ v: number; t: number }>,
     current: number,
   ): { offset: number; amplitude: number; angularVelocity: number; tilt: number } {
-    const baseline = median(base);
+    const baseline = median(base.map((p) => p.v));
     const offset = Math.abs(current - baseline);
-    const amplitude = Math.max(...win) - Math.min(...win);
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const p of win) {
+      if (p.v < minV) minV = p.v;
+      if (p.v > maxV) maxV = p.v;
+    }
+    const amplitude = win.length > 0 ? maxV - minV : 0;
 
+    // 归一化为等效 30fps（33.33ms）的角速度，使 15fps/24fps/30fps 触发阈值完全一致
     let sum = 0;
     let count = 0;
     for (let i = 1; i < win.length; i += 1) {
-      const d = Math.abs(win[i] - win[i - 1]);
-      if (d < NOISE_FLOOR_DEG) {
+      const d = Math.abs(win[i].v - win[i - 1].v);
+      const dt = Math.max(10, Math.min(200, win[i].t - win[i - 1].t));
+      const normD = d * (33.333 / dt);
+      if (normD < NOISE_FLOOR_DEG) {
         continue;
       }
-      sum += d;
+      sum += normD;
       count += 1;
     }
     const angularVelocity = count > 0 ? sum / count : 0;
@@ -371,12 +420,14 @@ export class SwayMonitor {
 
   /** 当前窗口（调试与测试用） */
   getWindow(): number[] {
-    return [...this.window];
+    return this.window.map((p) => p.v);
   }
 
   /** 当前直立基线（调试用） */
   getBaseline(): number | null {
-    return this.baseBuf.length >= this.baselineWindow ? median(this.baseBuf) : null;
+    return this.baseBuf.length >= this.baselineWindow
+      ? median(this.baseBuf.map((p) => p.v))
+      : null;
   }
 
   reset(): void {
@@ -384,9 +435,25 @@ export class SwayMonitor {
     this.baseBuf = [];
     this.windowZ = [];
     this.baseBufZ = [];
-    this.streak = 0;
+    this.torsoLenBuf = [];
+    this.streakMs = 0;
+    this.lastTs = -1;
+    this.synthClock = 0;
     this.announced = false;
-    this.cooldownCounter = 0;
+    this.cooldownUntilMs = 0;
+  }
+}
+
+function pushTimedVal(
+  buf: Array<{ v: number; t: number }>,
+  v: number,
+  t: number,
+  maxLen: number,
+  maxSpanMs: number,
+): void {
+  buf.push({ v, t });
+  while (buf.length > maxLen || (buf.length > 8 && t - buf[0].t > maxSpanMs)) {
+    buf.shift();
   }
 }
 
