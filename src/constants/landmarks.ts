@@ -78,6 +78,9 @@ export const PAIRS = {
   RIGHT_KNEE_ALIGN: { a: LM.RIGHT_KNEE, b: LM.RIGHT_ANKLE },
   /** 双膝水平间距（髋外展/内收） */
   KNEES_GAP: { a: LM.LEFT_KNEE, b: LM.RIGHT_KNEE },
+  /** 大臂相对竖直方向：肩-肘（弯举抓大臂前甩用） */
+  LEFT_UPPER_ARM: { a: LM.LEFT_SHOULDER, b: LM.LEFT_ELBOW },
+  RIGHT_UPPER_ARM: { a: LM.RIGHT_SHOULDER, b: LM.RIGHT_ELBOW },
 } as const;
 
 /** 骨架连线（用于 Canvas 绘制），成对的关键点索引 */

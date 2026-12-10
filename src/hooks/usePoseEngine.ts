@@ -126,16 +126,29 @@ export function usePoseEngine(
       });
 
       const tier = loadModelTier();
+      // 优先使用本地自托管模型（避免国内网络直连 storage.googleapis.com 卡死），
+      // 仅在本地模型全部缺失时才回退 CDN。
       const candidates =
         tier === 'full'
-          ? [LOCAL_FULL_MODEL_PATH, CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH, CDN_MODEL_PATH]
+          ? [LOCAL_FULL_MODEL_PATH, LOCAL_MODEL_PATH, CDN_FULL_MODEL_PATH, CDN_MODEL_PATH]
           : [LOCAL_MODEL_PATH, CDN_MODEL_PATH];
 
       setError(null);
       let initialized = false;
       for (const path of candidates) {
         try {
-          await engine.init(video, canvas, config, path);
+          // 远程 CDN 限制 4 秒超时，防止国内环境下等待 30 秒才报错
+          const isRemote = path.startsWith('http');
+          if (isRemote) {
+            await Promise.race([
+              engine.init(video, canvas, config, path),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error('CDN model timeout')), 4000),
+              ),
+            ]);
+          } else {
+            await engine.init(video, canvas, config, path);
+          }
           initialized = true;
           break;
         } catch (err) {

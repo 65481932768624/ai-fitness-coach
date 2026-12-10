@@ -11,6 +11,7 @@ import { LM } from '../constants/landmarks';
 import type { Landmark } from '../types/pose';
 import { FEAT_DIM, PRIORITY_FIVE_IDS, SEQ_LEN } from './featureExtractor';
 import { extractUnitBoneVectors } from './pose3d';
+import { REAL_5_DTW_TEMPLATES } from './templates/real5Templates';
 
 export interface DtwEvaluation {
   /** 0-100 分，越高越贴近标准 3D 动作曲线 */
@@ -26,8 +27,8 @@ export interface DtwEvaluation {
 }
 
 interface ExerciseDtwSpec {
-  /** [32 * 44] 标准轨迹模板 */
-  template: Float32Array;
+  /** [32 * 44] 标准轨迹模板列表（优先真机实拍模板 + 运动学标准模板兜底） */
+  templates: Float32Array[];
   /** 44 维特征权重 */
   weights: Float32Array;
   /** 特征组描述（用于归因哪一块偏离最多） */
@@ -293,10 +294,24 @@ function makeUniformWeights(overrides: Record<number, number>): Float32Array {
   return w;
 }
 
+function buildTemplateList(exerciseId: string, kinematicFallback: Float32Array): Float32Array[] {
+  const realList = REAL_5_DTW_TEMPLATES[exerciseId];
+  const out: Float32Array[] = [];
+  if (Array.isArray(realList)) {
+    for (const arr of realList) {
+      if (Array.isArray(arr) && arr.length === SEQ_LEN * FEAT_DIM) {
+        out.push(new Float32Array(arr));
+      }
+    }
+  }
+  out.push(kinematicFallback);
+  return out;
+}
+
 function makeSpecs(): Record<string, ExerciseDtwSpec> {
   return {
     'barbell-squat': {
-      template: buildSquatTemplate(),
+      templates: buildTemplateList('barbell-squat', buildSquatTemplate()),
       weights: makeUniformWeights({
         // 大腿(4,6) 小腿(5,7) 躯干(10,11) + 膝/髋角(36..39)
         12: 1.5, 13: 1.5, 14: 1.5,
@@ -311,10 +326,10 @@ function makeSpecs(): Record<string, ExerciseDtwSpec> {
         { label: '下肢深度与膝轨迹', indices: [12, 13, 14, 18, 19, 20, 36, 37], advice: '下蹲深度或双膝轨偏离标准曲线，保持大腿蹲至接近平行且膝盖朝向脚尖' },
         { label: '躯干稳定性', indices: [30, 31, 32, 33, 34, 35, 38, 39], advice: '躯干俯仰或髋部折叠节奏不稳，注意收紧核心胸口抬起' },
       ],
-      decayScale: 42,
+      decayScale: 22,
     },
     'db-curl': {
-      template: buildCurlTemplate(),
+      templates: buildTemplateList('db-curl', buildCurlTemplate()),
       weights: makeUniformWeights({
         // 大臂(0,2) 小臂(1,3) 躯干(10,11) + 肘角(40,41)
         0: 1.8, 1: 1.8, 2: 1.8,
@@ -329,10 +344,10 @@ function makeSpecs(): Record<string, ExerciseDtwSpec> {
         { label: '弯举幅度与小臂轨迹', indices: [3, 4, 5, 9, 10, 11, 40, 41], advice: '弯举全程幅度或双侧同步度偏离标准，注意顶端收紧、底端接近伸直' },
         { label: '大臂与躯干稳定', indices: [0, 1, 2, 6, 7, 8, 30, 31, 32, 33, 34, 35], advice: '大臂前后摆动或身体后仰借力明显，夹紧大臂再弯举' },
       ],
-      decayScale: 42,
+      decayScale: 24,
     },
     'db-lateral-raise': {
-      template: buildLateralRaiseTemplate(),
+      templates: buildTemplateList('db-lateral-raise', buildLateralRaiseTemplate()),
       weights: makeUniformWeights({
         // 大臂(0,2) 小臂(1,3) 躯干(10,11) + 肘角(40,41) + 外展角(42,43)
         0: 2.2, 1: 2.2, 2: 2.2,
@@ -345,10 +360,10 @@ function makeSpecs(): Record<string, ExerciseDtwSpec> {
         { label: '大臂外展高度', indices: [0, 1, 2, 6, 7, 8, 42, 43], advice: '双臂外展轨迹偏离标准，抬到与肩同高并控制下落' },
         { label: '肘部固定与躯干晃动', indices: [3, 4, 5, 9, 10, 11, 30, 31, 32, 40, 41], advice: '肘角度变化过大或身体晃动借力，保持微屈固定' },
       ],
-      decayScale: 42,
+      decayScale: 22,
     },
     benchpress: {
-      template: buildBenchpressTemplate(),
+      templates: buildTemplateList('benchpress', buildBenchpressTemplate()),
       weights: makeUniformWeights({
         0: 2.0, 1: 2.0, 2: 2.0,
         3: 2.0, 4: 2.0, 5: 2.0,
@@ -360,10 +375,10 @@ function makeSpecs(): Record<string, ExerciseDtwSpec> {
         { label: '推举行程与肘角', indices: [3, 4, 5, 9, 10, 11, 40, 41], advice: '下放深度或双臂推起轨迹不均衡，沉肩稳住杠铃下放到下胸' },
         { label: '大臂外展夹角', indices: [0, 1, 2, 6, 7, 8, 42, 43], advice: '大臂夹角偏离安全区间（约 45-75°），避免外展过度压迫肩关节' },
       ],
-      decayScale: 40,
+      decayScale: 20,
     },
     'wide-pulldown': {
-      template: buildPulldownTemplate(),
+      templates: buildTemplateList('wide-pulldown', buildPulldownTemplate()),
       weights: makeUniformWeights({
         0: 2.0, 1: 2.0, 2: 2.0,
         3: 1.8, 4: 1.8, 5: 1.8,
@@ -377,7 +392,7 @@ function makeSpecs(): Record<string, ExerciseDtwSpec> {
         { label: '下拉幅度与回位', indices: [3, 4, 5, 9, 10, 11, 40, 41, 42, 43], advice: '下拉不到位或顶端回位不足，沉肩用手肘拉到上胸' },
         { label: '躯干后仰稳定', indices: [30, 31, 32, 33, 34, 35], advice: '躯干后仰幅度过大借力，保持核心收紧轻微后倾即可' },
       ],
-      decayScale: 42,
+      decayScale: 20,
     },
   };
 }
@@ -399,15 +414,20 @@ export class DtwFormEvaluator {
     if (!spec || template.length !== SEQ_LEN * FEAT_DIM) {
       return;
     }
-    spec.template = new Float32Array(template);
+    const copy = new Float32Array(template);
+    if (spec.templates.length > 0) {
+      spec.templates[0] = copy;
+    } else {
+      spec.templates.push(copy);
+    }
   }
 
   /**
-   * 对重采样后的 [32 * 44] 轨迹张量做 DTW 时序评估。
+   * 对重采样后的 [32 * 44] 轨迹张量做 DTW 时序评估（多模板取最优匹配）。
    */
   evaluate(exerciseId: string, sequence: Float32Array): DtwEvaluation | null {
     const spec = this.specs[exerciseId];
-    if (!spec || sequence.length !== SEQ_LEN * FEAT_DIM) {
+    if (!spec || spec.templates.length === 0 || sequence.length !== SEQ_LEN * FEAT_DIM) {
       return null;
     }
 
@@ -420,71 +440,82 @@ export class DtwFormEvaluator {
     }
     if (totalWeight <= 0) totalWeight = 1;
 
-    // 1. 构建带限代价矩阵
-    const INF = 1e9;
-    const dp = new Float32Array(T * T).fill(INF);
-    const prevI = new Int16Array(T * T).fill(-1);
-    const prevJ = new Int16Array(T * T).fill(-1);
+    let bestDist = Infinity;
+    let bestPath: Array<[number, number, number]> = [];
+    let bestTemplate = spec.templates[0];
 
-    const frameDist = (ti: number, tj: number): number => {
-      const aBase = ti * FEAT_DIM;
-      const bBase = tj * FEAT_DIM;
-      let sum = 0;
-      for (let d = 0; d < FEAT_DIM; d += 1) {
-        const diff = sequence[aBase + d] - spec.template[bBase + d];
-        sum += weights[d] * diff * diff;
+    for (const tmpl of spec.templates) {
+      const INF = 1e9;
+      const dp = new Float32Array(T * T).fill(INF);
+      const prevI = new Int16Array(T * T).fill(-1);
+      const prevJ = new Int16Array(T * T).fill(-1);
+
+      const frameDist = (ti: number, tj: number): number => {
+        const aBase = ti * FEAT_DIM;
+        const bBase = tj * FEAT_DIM;
+        let sum = 0;
+        for (let d = 0; d < FEAT_DIM; d += 1) {
+          const diff = sequence[aBase + d] - tmpl[bBase + d];
+          sum += weights[d] * diff * diff;
+        }
+        return Math.sqrt(sum / totalWeight);
+      };
+
+      dp[0] = frameDist(0, 0);
+      for (let i = 0; i < T; i += 1) {
+        const jMin = Math.max(0, i - band);
+        const jMax = Math.min(T - 1, i + band);
+        for (let j = jMin; j <= jMax; j += 1) {
+          if (i === 0 && j === 0) continue;
+          const idx = i * T + j;
+          let bestVal = INF;
+          let bi = -1;
+          let bj = -1;
+          if (i > 0 && dp[(i - 1) * T + j] < bestVal) {
+            bestVal = dp[(i - 1) * T + j];
+            bi = i - 1;
+            bj = j;
+          }
+          if (j > 0 && dp[i * T + (j - 1)] < bestVal) {
+            bestVal = dp[i * T + (j - 1)];
+            bi = i;
+            bj = j - 1;
+          }
+          if (i > 0 && j > 0 && dp[(i - 1) * T + (j - 1)] < bestVal) {
+            bestVal = dp[(i - 1) * T + (j - 1)];
+            bi = i - 1;
+            bj = j - 1;
+          }
+          if (bestVal < INF) {
+            dp[idx] = bestVal + frameDist(i, j);
+            prevI[idx] = bi;
+            prevJ[idx] = bj;
+          }
+        }
       }
-      return Math.sqrt(sum / totalWeight);
-    };
 
-    dp[0] = frameDist(0, 0);
-    for (let i = 0; i < T; i += 1) {
-      const jMin = Math.max(0, i - band);
-      const jMax = Math.min(T - 1, i + band);
-      for (let j = jMin; j <= jMax; j += 1) {
-        if (i === 0 && j === 0) continue;
-        const idx = i * T + j;
-        let bestVal = INF;
-        let bi = -1;
-        let bj = -1;
-        if (i > 0 && dp[(i - 1) * T + j] < bestVal) {
-          bestVal = dp[(i - 1) * T + j];
-          bi = i - 1;
-          bj = j;
-        }
-        if (j > 0 && dp[i * T + (j - 1)] < bestVal) {
-          bestVal = dp[i * T + (j - 1)];
-          bi = i;
-          bj = j - 1;
-        }
-        if (i > 0 && j > 0 && dp[(i - 1) * T + (j - 1)] < bestVal) {
-          bestVal = dp[(i - 1) * T + (j - 1)];
-          bi = i - 1;
-          bj = j - 1;
-        }
-        if (bestVal < INF) {
-          dp[idx] = bestVal + frameDist(i, j);
-          prevI[idx] = bi;
-          prevJ[idx] = bj;
-        }
+      const path: Array<[number, number, number]> = [];
+      let ci = T - 1;
+      let cj = T - 1;
+      while (ci >= 0 && cj >= 0) {
+        const d = frameDist(ci, cj);
+        path.push([ci, cj, d]);
+        const idx = ci * T + cj;
+        const ni = prevI[idx];
+        const nj = prevJ[idx];
+        ci = ni;
+        cj = nj;
+      }
+
+      const avgDist = dp[T * T - 1] / Math.max(1, path.length);
+      if (avgDist < bestDist) {
+        bestDist = avgDist;
+        bestPath = path;
+        bestTemplate = tmpl;
       }
     }
 
-    // 2. 回溯最佳对齐路径，统计分相位与分区域偏差
-    const path: Array<[number, number, number]> = [];
-    let ci = T - 1;
-    let cj = T - 1;
-    while (ci >= 0 && cj >= 0) {
-      const d = frameDist(ci, cj);
-      path.push([ci, cj, d]);
-      const idx = ci * T + cj;
-      const ni = prevI[idx];
-      const nj = prevJ[idx];
-      ci = ni;
-      cj = nj;
-    }
-
-    const avgDist = dp[T * T - 1] / Math.max(1, path.length);
+    const avgDist = bestDist;
     const similarityScore = Math.max(
       0,
       Math.min(100, Math.round(100 * Math.exp(-avgDist * avgDist * spec.decayScale))),
@@ -493,7 +524,7 @@ export class DtwFormEvaluator {
     // 找最大偏差点所属相位
     let maxStepDist = -1;
     let maxStepFrame = 0;
-    for (const [ti, , d] of path) {
+    for (const [ti, , d] of bestPath) {
       if (d > maxStepDist) {
         maxStepDist = d;
         maxStepFrame = ti;
@@ -507,13 +538,13 @@ export class DtwFormEvaluator {
     let worstGroup: { label: string; err: number; advice: string } | null = null;
     for (const group of spec.regionGroups) {
       let errSum = 0;
-      for (const [ti, tj] of path) {
+      for (const [ti, tj] of bestPath) {
         for (const featIdx of group.indices) {
-          const diff = sequence[ti * FEAT_DIM + featIdx] - spec.template[tj * FEAT_DIM + featIdx];
+          const diff = sequence[ti * FEAT_DIM + featIdx] - bestTemplate[tj * FEAT_DIM + featIdx];
           errSum += diff * diff;
         }
       }
-      const meanErr = errSum / (path.length * Math.max(1, group.indices.length));
+      const meanErr = errSum / (bestPath.length * Math.max(1, group.indices.length));
       if (!worstGroup || meanErr > worstGroup.err) {
         worstGroup = { label: group.label, err: meanErr, advice: group.advice };
       }

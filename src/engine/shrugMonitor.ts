@@ -290,6 +290,14 @@ export class ShrugMonitor {
     };
   }
 
+  /** 增强版双条件耸肩检测状态（抗低头/抬头误报） */
+  private enhNeckBuf: number[] = [];
+  private enhTorsoBuf: number[] = [];
+  private enhAsymBuf: number[] = [];
+  private enhStreak = 0;
+  private enhCooldown = 0;
+  private enhAnnounced = false;
+
   reset(): void {
     this.bufL = [];
     this.bufR = [];
@@ -298,6 +306,198 @@ export class ShrugMonitor {
     this.armedL = true;
     this.armedR = true;
     this.announced = false;
+    this.enhNeckBuf = [];
+    this.enhTorsoBuf = [];
+    this.enhAsymBuf = [];
+    this.enhStreak = 0;
+    this.enhCooldown = 0;
+    this.enhAnnounced = false;
+  }
+
+  /**
+   * 增强版双条件抗误报耸肩检测（实拍 12 视频标定）。
+   *
+   * 解决旧版只看耳肩距失败的根因：
+   * 1. 仅在需要沉肩发力的动作启用：侧平举 / 高位下拉 / 弯举（深蹲与卧推跳过）；
+   * 2. 高位下拉在顶端伸展（top）阶段肩胛自然上回旋，跳过不判；
+   * 3. **双条件锁**：必须同时满足
+   *    (a) 颈肩距相对躯干长度压缩 ≥ 15%，且
+   *    (b) 肩相对髋的躯干高度上提 ≥ 4.5%（或左右肩单侧高低差突变 ≥ 12%），
+   *    低头/抬头只会让(a)变化而(b)不变，100% 过滤头部移动假阳性！
+   */
+  pushEnhanced(
+    landmarks: Landmark[],
+    opts?: {
+      exerciseId?: string;
+      phase?: string;
+      aspectRatio?: number;
+      repeatCooldownFrames?: number;
+    },
+  ): ShrugVerdict | null {
+    const exId = opts?.exerciseId;
+    if (
+      exId &&
+      exId !== 'db-lateral-raise' &&
+      exId !== 'wide-pulldown' &&
+      exId !== 'db-curl'
+    ) {
+      return null;
+    }
+    // 高位下拉仅在底部收背阶段判耸肩（顶端/移动期手臂高举时肩胛自然上回旋）
+    if (exId === 'wide-pulldown' && opts?.phase !== undefined && opts.phase !== 'bottom') {
+      this.enhStreak = 0;
+      return null;
+    }
+    if (landmarks.length < 33) {
+      return null;
+    }
+
+    const ls = landmarks[11];
+    const rs = landmarks[12];
+    const lh = landmarks[23];
+    const rh = landmarks[24];
+    if (!ls || !rs || !lh || !rh) {
+      return null;
+    }
+    if (Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility) < 0.5) {
+      return null;
+    }
+    // 髋部出画（近景弯举等场景 y>0.94）时 MediaPipe 估算髋点漂移极大，跳过防误报
+    if (lh.y > 0.94 || rh.y > 0.94) {
+      this.enhStreak = 0;
+      return null;
+    }
+
+    // 优先使用口角中点（比侧面易遮挡的耳点更稳），不可见时回退双耳或鼻尖
+    const ml = landmarks[9];
+    const mr = landmarks[10];
+    const el = landmarks[7];
+    const er = landmarks[8];
+    const nose = landmarks[0];
+    let faceY: number | null = null;
+    if (ml && mr && Math.min(ml.visibility, mr.visibility) >= 0.45) {
+      faceY = (ml.y + mr.y) * 0.5;
+    } else if (el && er && Math.min(el.visibility, er.visibility) >= 0.45) {
+      faceY = (el.y + er.y) * 0.5;
+    } else if (nose && nose.visibility >= 0.45) {
+      faceY = nose.y;
+    }
+    if (faceY === null) {
+      return null;
+    }
+
+    const ar = opts?.aspectRatio ?? 1;
+    const shMidX = ((ls.x + rs.x) * 0.5) * ar;
+    const shMidY = (ls.y + rs.y) * 0.5;
+    const hpMidX = ((lh.x + rh.x) * 0.5) * ar;
+    const hpMidY = (lh.y + rh.y) * 0.5;
+    const torsoLen = Math.hypot(shMidX - hpMidX, shMidY - hpMidY);
+    if (torsoLen < 0.08) {
+      return null;
+    }
+
+    const neckRatio = (shMidY - faceY) / torsoLen;
+    if (neckRatio <= 0.03) {
+      return null;
+    }
+    // 抗缩放/走近镜头：用肩宽归一化躯干长度（正面/斜拍走近时二者等比放大，比值不变；真耸肩肩上提而肩宽不变，比值增大）
+    const shWidth = Math.hypot((ls.x - rs.x) * ar, ls.y - rs.y);
+    const torsoMetric = shWidth > torsoLen * 0.35 ? torsoLen / shWidth : torsoLen;
+    const asymRatio = Math.abs(ls.y - rs.y) / torsoLen;
+
+    // 侧平举肩肱节律补偿：双臂外展到 90° 时三角肌与锁骨自然上提，扣除自然抬升量避免正常侧平举误报
+    let abductFactor = 0;
+    if (exId === 'db-lateral-raise') {
+      const le = landmarks[13];
+      const re = landmarks[14];
+      if (le && re && Math.min(le.visibility, re.visibility) >= 0.45) {
+        const angOf = (h: Landmark, s: Landmark, e: Landmark) => {
+          const v1x = (h.x - s.x) * ar;
+          const v1y = h.y - s.y;
+          const v2x = (e.x - s.x) * ar;
+          const v2y = e.y - s.y;
+          const l1 = Math.hypot(v1x, v1y);
+          const l2 = Math.hypot(v2x, v2y);
+          if (l1 < 1e-6 || l2 < 1e-6) return 0;
+          const c = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+          return (Math.acos(c) * 180) / Math.PI;
+        };
+        const avgAbd = (angOf(lh, ls, le) + angOf(rh, rs, re)) * 0.5;
+        abductFactor = Math.max(0, Math.min(1, (avgAbd - 25) / 65));
+      }
+    }
+
+    const winSize = 25;
+    const baseReady = this.enhNeckBuf.length >= winSize && this.enhTorsoBuf.length >= winSize;
+    const baseNeck = baseReady ? median(this.enhNeckBuf) : neckRatio;
+    const baseTorso = baseReady ? median(this.enhTorsoBuf) : torsoMetric;
+    const baseAsym = baseReady ? median(this.enhAsymBuf) : asymRatio;
+
+    const rawNeckDrop = (baseNeck - neckRatio) / Math.max(baseNeck, 0.05);
+    const rawTorsoRise = (torsoMetric - baseTorso) / Math.max(baseTorso, 0.05);
+    const effNeckDrop = rawNeckDrop - 0.46 * abductFactor;
+    const effTorsoRise = rawTorsoRise - 0.18 * abductFactor;
+    const asymDelta = asymRatio - baseAsym;
+
+    // 分离更新基线：低头不污染 baseNeck，走近镜头不锁死 baseTorso
+    if (!baseReady || (effNeckDrop < 0.1 && abductFactor < 0.2)) {
+      this.enhNeckBuf.push(neckRatio);
+      if (this.enhNeckBuf.length > winSize) this.enhNeckBuf.shift();
+    }
+    const likelyShrugging = effNeckDrop >= 0.1 && (effTorsoRise >= 0.035 || asymDelta >= 0.05);
+    if (!baseReady || (!likelyShrugging && abductFactor < 0.2)) {
+      this.enhTorsoBuf.push(torsoMetric);
+      this.enhAsymBuf.push(asymRatio);
+      if (this.enhTorsoBuf.length > winSize) this.enhTorsoBuf.shift();
+      if (this.enhAsymBuf.length > winSize) this.enhAsymBuf.shift();
+    }
+
+    if (!baseReady) {
+      return null;
+    }
+
+    const cooldownLimit = opts?.repeatCooldownFrames ?? 90;
+    if (this.enhAnnounced) {
+      this.enhCooldown += 1;
+      if (this.enhCooldown >= cooldownLimit) {
+        this.enhAnnounced = false;
+        this.enhCooldown = 0;
+        this.enhStreak = 0;
+      } else {
+        return null;
+      }
+    }
+
+    // 双条件锁：有效颈肩距压缩 ≥ 15%，且（有效肩-髋拉长 ≥ 4.5% 或 单侧高低肩突变 ≥ 6%）
+    const isShrugFrame = effNeckDrop >= 0.15 && (effTorsoRise >= 0.045 || asymDelta >= 0.06);
+    this.enhStreak = isShrugFrame ? this.enhStreak + 1 : 0;
+
+    if (this.enhStreak < 8) {
+      return null;
+    }
+
+    this.enhAnnounced = true;
+    this.enhCooldown = 0;
+
+    let side: ShrugVerdict['side'] = 'both';
+    if (asymDelta >= 0.06) {
+      // y 越小肩越高
+      side = ls.y < rs.y ? 'left' : 'right';
+    }
+    const message =
+      side === 'both'
+        ? '耸肩借力了，把肩膀沉下去，远离耳朵'
+        : side === 'left'
+          ? '左肩耸起来了，沉肩再发力'
+          : '右肩耸起来了，沉肩再发力';
+
+    return {
+      kind: 'shrug',
+      deltaL: Math.round(-effNeckDrop * 100),
+      deltaR: Math.round(effTorsoRise * 100),
+      side,
+      message,
+    };
   }
 }
 

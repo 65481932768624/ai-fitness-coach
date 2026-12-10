@@ -20,7 +20,7 @@ import type {
   SessionSummary,
 } from '../types/training';
 import { generateId } from '../utils/format';
-import { calcJointAngle, calcJointAngle3D, setVideoAspectRatio } from './angleCalculator';
+import { calcJointAngle, getVideoAspectRatio, setVideoAspectRatio } from './angleCalculator';
 import { CanvasRenderer } from './canvasRenderer';
 import { CoachingManager } from './coachingManager';
 import { ConfidenceGate } from './confidenceGate';
@@ -50,6 +50,7 @@ import {
 import { DtwFormEvaluator } from './dtwEvaluator';
 import { FormModelClassifier } from './modelClassifier';
 import { KeyframeCapturer } from './keyframeCapturer';
+import { RepQualityAnalyzer } from './repQualityAnalyzer';
 
 /** 引擎运行状态 */
 type EngineStatus = 'idle' | 'running' | 'paused' | 'stopped';
@@ -72,18 +73,25 @@ export class PoseEngine {
    * SwayMonitor 看躯干有没有左右来回晃 —— 后者不在任何三点夹角里体现，
    * 所以必须单独一个监控器。
    */
-  private readonly sway = new SwayMonitor();
+  private readonly sway = new SwayMonitor({
+    repeatCooldownFrames: 90,
+    useGlobalAspectRatio: true,
+  });
   /**
-   * 耸肩检测。用耳肩距相对基线的**变化量**，
-   * 而不是绝对值 —— 绝对值受体型、拍摄距离影响，不可移植。
+   * 耸肩检测（增强双条件抗点头误报版）。
    */
   private readonly shrug = new ShrugMonitor();
+  /** 5 动作折返半程 + 周期综合质量评估器 */
+  private readonly repQuality = new RepQualityAnalyzer();
   /**
    * 摇晃/耸肩的待播报违规。
-   * 这两个检测器在 processFrame 里跑（用原始点），
-   * 但 violations 数组在 processRepFrame 里组装，所以先暂存。
    */
   private pendingPostureViolations: RuleViolation[] = [];
+  /** 最近一次屏幕上应保持可见的反馈文案及时间（防止 33ms 后闪退） */
+  private stickyFeedbackText: string | null = null;
+  private stickyFeedbackUntilMs = 0;
+  /** 同一 ruleId 在 cueTracker 侧的 6 秒冷却记录（防止 0.1 秒耗尽 3 次额度） */
+  private cueLastSpokenAtMs = new Map<string, number>();
 
   /*
    * ============ C 方案：自校准 / 分类 / 话术 ============
@@ -102,6 +110,9 @@ export class PoseEngine {
   private readonly modelClassifier = new FormModelClassifier();
   private readonly keyframeCapturer = new KeyframeCapturer();
   private repFeatureFrames: Float32Array[] = [];
+  /** 仅保留最近 2 帧起始位缓冲，防止组间静止等待拉偏 32 帧 DTW 轨迹 */
+  private topFeatureRing: Float32Array[] = [];
+  private inActiveRepTrace = false;
   private lastDtwScore: number | undefined = undefined;
   private lastMlAlerts: string[] = [];
   private recordedSamples: RepSampleRecord[] = [];
@@ -261,14 +272,22 @@ export class PoseEngine {
     this.judgeScheduler.reset();
     this.lastJudge = null;
     this.shrug.reset();
+    this.repQuality.reset();
     this.ruleEngine?.resetDirection();
     this.calibration.reset();
     this.calibrationApplied = false;
     this.repFeatureFrames = [];
+    this.topFeatureRing = [];
+    this.inActiveRepTrace = false;
     this.keyframeCapturer.reset();
     this.lastDtwScore = undefined;
     this.lastMlAlerts = [];
     this.recordedSamples = [];
+    this.pendingPostureViolations = [];
+    this.stickyFeedbackText = null;
+    this.stickyFeedbackUntilMs = 0;
+    this.cueTracker.reset();
+    this.cueLastSpokenAtMs.clear();
   }
 
   /**
@@ -481,7 +500,7 @@ export class PoseEngine {
     /*
      * 摇晃/耸肩检测必须用**未平滑**的原始关键点。
      */
-    this.pushPostureMonitors(result.landmarks, now);
+    this.pushPostureMonitors(result.landmarks, now, rawWorld);
 
     if (this.config.mode === 'reps') {
       this.processRepFrame(smoothed2D, now, smoothed3D);
@@ -491,16 +510,14 @@ export class PoseEngine {
   }
 
   /**
-   * 摇晃与耸肩检测。必须传入**未平滑**的原始关键点。
-   *
-   * 这两个检测器看的是「抖动」和「相对基线的变化」，
-   * 而 LandmarkSmoother 的指数平滑正好会抹掉这些信号
-   * （实测快速摆动被削弱到 35-51%）。
-   * 所以它们在 processFrame 里用 result.landmarks 调用，
-   * 而不是 processRepFrame 里的 smoothed。
+   * 摇晃与双条件耸肩检测。必须传入**未平滑**的原始关键点。
    */
-  private pushPostureMonitors(raw: Landmark[], now: number): void {
-    const swayVerdict = this.sway.push(raw);
+  private pushPostureMonitors(raw: Landmark[], now: number, rawWorld?: Landmark[]): void {
+    const exId = this.config?.id;
+    const swayVerdict = this.sway.push(raw, {
+      exerciseId: exId,
+      worldLandmarks: rawWorld,
+    });
     if (swayVerdict) {
       this.pendingPostureViolations.push({
         ruleId: 'sway',
@@ -512,27 +529,24 @@ export class PoseEngine {
         timestampMs: now,
       });
     }
-    /*
-     * ============ 耸肩检测：暂时关闭 ============
-     *
-     * 用真实视频（5 个动作，2300+ 帧）验证过：耳肩距这个指标
-     * 无法区分「真耸肩」和「正常动作中头部相对肩膀的自然移动」。
-     *
-     * 实测各候选指标的区分度（正常数据最大偏离 vs 真耸肩幅度）：
-     *   耳肩距绝对值     51.5%  vs  39.5%   ❌ 噪声更大
-     *   肩高/躯干长度   151.6%  vs  31.0%   ❌
-     *   耳肩比          55.5%  vs  33.4%   ❌
-     *   耳肩/肩髋       78.6%  vs  41.7%   ❌
-     *   肩在耳髋连线     0.127  vs  0.043   ❌
-     *   耳肩距变化速度  -0.535  vs -0.385  ❌
-     *
-     * 根因：MediaPipe 的耳点长在头上，做任何动作头部都会相对肩膀移动，
-     * 这个噪声比真耸肩信号大 2-3 倍，把信号完全盖住。
-     *
-     * 产品取舍：宁可少一个提示，也不要错误提示。
-     * 检测逻辑（ShrugMonitor）保留在代码里，等有真实耸肩素材重新标定后再启用。
-     */
-    void this.shrug;
+
+    const shrugVerdict = this.shrug.pushEnhanced(raw, {
+      exerciseId: exId,
+      phase: this.repCounter?.getPhase(),
+      aspectRatio: getVideoAspectRatio(),
+      repeatCooldownFrames: 90,
+    });
+    if (shrugVerdict) {
+      this.pendingPostureViolations.push({
+        ruleId: 'shrug',
+        label: '耸肩借力',
+        severity: 'warn',
+        message: shrugVerdict.message,
+        actualAngle: Math.abs(shrugVerdict.deltaL),
+        targetRange: [0, 15],
+        timestampMs: now,
+      });
+    }
   }
 
   /** reps 模式单帧处理 */
@@ -548,20 +562,36 @@ export class PoseEngine {
     const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
 
     /*
-     * 形态监控：每帧喂一次主导关节角度（有 3D 时优先用 3D 夹角）。
+     * 形态监控：每帧喂一次主导关节角度（使用宽高比校正后的 2D 关键点，实测与真实角度一致）。
      */
     if (this.shape && this.shapeTriple) {
-      const angle = validWorld
-        ? calcJointAngle3D(validWorld, this.shapeTriple)
-        : calcJointAngle(landmarks, this.shapeTriple);
+      const angle = calcJointAngle(landmarks, this.shapeTriple);
       const shapeVerdict = this.shape.push(angle);
       if (shapeVerdict) {
-        this.feedback.speak(shapeVerdict.message, now);
+        this.speakAndStick(shapeVerdict.message, now);
       }
     }
 
     const state: RepCounterState = this.repCounter.update(landmarks, now, validWorld);
     const violations = this.ruleEngine.evaluate(landmarks, state.phase, now, validWorld);
+
+    // 5 动作折返半程 & 周期质量评估（捕捉不停顿 400ms 就折返的半程错误）
+    const cycleAssess = this.isCoreFive
+      ? this.repQuality.push(this.config.id, landmarks, now)
+      : null;
+    if (cycleAssess && cycleAssess.issues.length > 0) {
+      for (const issue of cycleAssess.issues) {
+        violations.push({
+          ruleId: issue.ruleId,
+          label: issue.label,
+          severity: issue.severity,
+          message: issue.message,
+          actualAngle: issue.actualValue,
+          targetRange: issue.targetRange,
+          timestampMs: now,
+        });
+      }
+    }
 
     /*
      * 修复自校准采样：必须在每帧采集全程范围值，
@@ -573,11 +603,30 @@ export class PoseEngine {
       }
     }
 
-    // 5 个核心动作：收集 L1 端侧模型时序特征帧 + VLM 关键帧拼图缩略图
+    // 5 个核心动作：收集 L1 端侧模型时序特征帧（剔除起始位静止等待帧，保证与模板严格对齐） + VLM 关键帧拼图缩略图
     if (this.isCoreFive) {
-      this.repFeatureFrames.push(extractFrameFeature(landmarks, validWorld));
-      if (this.repFeatureFrames.length > 180) {
-        this.repFeatureFrames.shift();
+      const feat = extractFrameFeature(landmarks, validWorld);
+      if (state.phase === 'top') {
+        if (this.inActiveRepTrace && state.repJustCompleted) {
+          this.repFeatureFrames.push(feat);
+        } else if (this.inActiveRepTrace) {
+          // 折返未计次：清空缓冲等待下一次真正发力
+          this.repFeatureFrames = [];
+          this.inActiveRepTrace = false;
+        }
+        this.topFeatureRing.push(feat);
+        if (this.topFeatureRing.length > 2) {
+          this.topFeatureRing.shift();
+        }
+      } else {
+        if (!this.inActiveRepTrace) {
+          this.inActiveRepTrace = true;
+          this.repFeatureFrames = [...this.topFeatureRing];
+        }
+        this.repFeatureFrames.push(feat);
+        if (this.repFeatureFrames.length > 180) {
+          this.repFeatureFrames.shift();
+        }
       }
       if (this.video && this.judgeConfig) {
         this.keyframeCapturer.capture(this.video, now);
@@ -603,13 +652,7 @@ export class PoseEngine {
     }
 
     /*
-     * ============ C 方案：分类 + 校准抑制 + 话术过滤 ============
-     *
-     * 顺序很重要：
-     * 1. 先分类（每条违规归入七类之一）
-     * 2. 校准期内抑制幅度类（新手第一下不该被骂）
-     * 3. 话术过滤（同一错误说满 3 次就闭嘴，热身期只说安全类）
-     * 4. 按优先级排序（安全永远先说）
+     * ============ 分类 + 话术冷却过滤（前 3 次动作绝不静默错误） ============
      */
     const categorized: CategorizedViolation[] = violations.map((v) => {
       const category = categorize(v.ruleId);
@@ -622,35 +665,35 @@ export class PoseEngine {
       };
     });
 
-    // 校准期内抑制幅度类提示
-    let speakable = categorized;
-    if (this.calibrationEnabled && this.calibration.isCalibrating()) {
-      speakable = speakable.filter((v) => v.category !== 'range' && v.category !== 'symmetry');
-    }
-
-    // 话术过滤：决定这一刻哪些错误还值得说
-    const cueCtx = this.cueTracker.observe(speakable.map((v) => v.ruleId));
-    const phase = inferPhase(state.repCount, 10);
+    // 话术过滤：仅做优先级排序与冷却控制，绝不在校准期或热身期静音摇晃/耸肩/半程错误
+    const cueCtx = this.cueTracker.observe(categorized.map((v) => v.ruleId));
+    const phase = inferPhase(Math.max(3, state.repCount), 10);
     const fatigue = inferFatigue(
       state.repCount,
       10,
       this.currentRepViolations.length,
       Math.max(1, state.repCount),
     );
-    speakable = speakable.filter((v) => {
+    const speakable = categorized.filter((v) => {
+      // 摇晃、耸肩与半程质量违规由各自周期/冷却门控，不二次静音
+      if (v.ruleId === 'sway' || v.ruleId === 'shrug' || cycleAssess?.issues.some((i) => i.ruleId === v.ruleId)) {
+        return true;
+      }
       const info = cueCtx.get(v.ruleId);
+      const lastSpoken = this.cueLastSpokenAtMs.get(v.ruleId) ?? -Infinity;
+      // 6 秒冷却期内不再重复刷同一条，防止 0.1 秒内把 3 次额度耗尽
+      if (now - lastSpoken < 6000) {
+        return false;
+      }
       const decision = decideCue({
-        repIndex: state.repCount,
+        repIndex: Math.max(3, state.repCount),
         totalReps: 10,
-        timesSaid: info?.timesSaid ?? 0,
+        timesSaid: (info?.timesSaid ?? 0) % 3,
         consecutiveCount: info?.consecutiveCount ?? 1,
         fatigue,
         phase,
         category: v.category,
       });
-      if (decision.shouldSpeak) {
-        this.cueTracker.markSaid(v.ruleId);
-      }
       return decision.shouldSpeak;
     });
 
@@ -700,16 +743,17 @@ export class PoseEngine {
               timestampMs: now,
             };
             this.currentRepViolations.push(mlViolation);
-            this.feedback.speak(topFault.advice, now);
+            this.speakAndStick(topFault.advice, now);
           }
         } else {
           this.lastMlAlerts = [];
           if (dtwRes?.advice && this.currentRepViolations.length === 0) {
-            this.feedback.speak(dtwRes.advice, now);
+            this.speakAndStick(dtwRes.advice, now);
           }
         }
       }
       this.repFeatureFrames = [];
+      this.inActiveRepTrace = false;
 
       let score = this.scoring.scoreRep(this.currentRepViolations);
       // 若规则与模型都没报具体错，但 DTW 匹配度偏低，适当柔和融合 DTW 评分
@@ -752,7 +796,7 @@ export class PoseEngine {
        */
       const tempoVerdict = this.tempo?.record(durationMs);
       if (tempoVerdict) {
-        this.feedback.speak(tempoVerdict.message, now);
+        this.speakAndStick(tempoVerdict.message, now);
       }
 
       // 缓存结构化 3D 动作样本（供导出后训练/微调端侧模型）
@@ -790,33 +834,32 @@ export class PoseEngine {
       );
     }
 
-    // 语音反馈：只播报通过话术过滤后的（按优先级排序）
+    // 语音反馈：只播报通过话术过滤后的（按优先级排序），并且**真正播报成功才 markSaid**
     const spoken = this.feedback.submit(orderedViolations, now);
-    if (orderedViolations.length > 0) {
+    if (spoken && orderedViolations.length > 0) {
       this.lastErrorFeedbackAtMs = now;
+      const topRuleId = orderedViolations[0].ruleId;
+      this.cueTracker.markSaid(topRuleId);
+      this.cueLastSpokenAtMs.set(topRuleId, now);
+      this.stickyFeedbackText = spoken;
+      this.stickyFeedbackUntilMs = now + 2800;
+    } else if (orderedViolations.length > 0 && !this.stickyFeedbackText) {
+      // 即使语音去重静音了，屏幕文案也要可见
+      this.stickyFeedbackText = orderedViolations[0].message;
+      this.stickyFeedbackUntilMs = now + 2400;
     }
     const coached = this.deliverCoaching(spoken, now);
     const feedbackText = spoken ?? coached;
+    if (feedbackText && !spoken) {
+      this.stickyFeedbackText = feedbackText;
+      this.stickyFeedbackUntilMs = now + 2400;
+    }
 
-    /*
-     * ============ lastFeedback 的显示策略 ============
-     *
-     * 原来的写法是 `feedbackText ?? this.lastSnapshot.lastFeedback`，
-     * 也就是「没新文案就沿用上一帧」。本意是让提示多停留一会儿，
-     * 但会导致一个严重问题：
-     *
-     * 违规消失后，屏幕上的红字还在，用户以为一直在犯错。
-     * 实测深蹲 68 帧有违规，却有 157 帧显示提示 —— 多出来的
-     * 89 帧全是残留。
-     *
-     * 新策略：
-     * - 本帧有话要说 → 显示新话
-     * - 本帧没有违规了 → 清空（问题解决了就该消失）
-     * - 本帧有违规但话术过滤掉了（说满3次） → 保留 violations 高亮，
-     *   但不再显示文字，避免刷屏
-     */
-    const hasViolationsNow = violations.length > 0;
-    const displayFeedback = feedbackText ?? (hasViolationsNow ? null : null);
+    // 屏幕提示停留 2.8 秒，防止 33ms 闪退导致 200ms 节流 HUD 根本看不到提示
+    if (this.stickyFeedbackText && now > this.stickyFeedbackUntilMs && violations.length === 0) {
+      this.stickyFeedbackText = null;
+    }
+    const displayFeedback = feedbackText ?? (now <= this.stickyFeedbackUntilMs ? this.stickyFeedbackText : null);
 
     // 绘制
     // 画布仍然画出所有违规（用户要看到全部问题），只是语音有取舍
@@ -893,11 +936,14 @@ export class PoseEngine {
     });
   }
 
-  /**
-   * 投递一条周期性动作要领（沉肩/挺胸/呼吸等）。
-   * 只有本帧没有纠错播报时才讲，避免抢话；播报走同一个
-   * FeedbackManager，共享开关、音量与去重。
-   */
+  /** 播报并保持屏幕显示 2.8 秒（供周期质量、DTW、VLM 共用） */
+  private speakAndStick(text: string, now: number): void {
+    this.feedback.speak(text, now);
+    this.stickyFeedbackText = text;
+    this.stickyFeedbackUntilMs = now + 2800;
+  }
+
+  /** 投递一条周期性动作要领（沉肩/挺胸/呼吸等）。 */
   private deliverCoaching(errorSpoken: string | null, now: number): string | null {
     const cues = this.config?.guidance?.coachingCues ?? [];
     if (cues.length === 0 || errorSpoken) {
@@ -1212,7 +1258,7 @@ export class PoseEngine {
           const first = result.issues[0];
           const text = first.advice || first.detail || result.summary;
           if (text) {
-            this.feedback.speak(text, performance.now());
+            this.speakAndStick(text, performance.now());
           }
         }
 

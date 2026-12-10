@@ -23,7 +23,11 @@ export {
   buildBodyFrame,
   extractUnitBoneVectors,
   calcShoulderElevation3D,
+  detectCameraView,
 } from './pose3d';
+export type { CameraViewAngle } from './pose3d';
+export { RepQualityAnalyzer } from './repQualityAnalyzer';
+export type { RepQualityIssue, RepCycleAssessment } from './repQualityAnalyzer';
 export {
   SEQ_LEN,
   FEAT_DIM,
@@ -34,6 +38,7 @@ export {
 export type { RepSampleRecord } from './featureExtractor';
 export { DtwFormEvaluator } from './dtwEvaluator';
 export type { DtwEvaluation } from './dtwEvaluator';
+export { REAL_5_DTW_TEMPLATES } from './templates/real5Templates';
 export {
   TinyTemporalClassifier,
   FormModelClassifier,

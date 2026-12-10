@@ -265,6 +265,54 @@ export function extractUnitBoneVectors(points: Landmark[]): Float32Array {
   return out;
 }
 
+/** 机位朝向分类 */
+export type CameraViewAngle = 'front' | 'oblique' | 'side';
+
+/**
+ * 基于等比 2D 关键点自动识别当前拍摄机位（front / oblique / side）。
+ *
+ * 12 段实拍视频实测肩宽/躯干长比值分布：
+ * - 正面/正背（front）：0.57 – 1.36
+ * - 侧 45°（oblique）：0.44 – 0.56
+ * - 正侧面（side）：0.35 – 0.44
+ */
+export function detectCameraView(
+  landmarks: Landmark[],
+  aspectRatio = 16 / 9,
+): CameraViewAngle {
+  if (landmarks.length < 33) {
+    return 'oblique';
+  }
+  const ls = landmarks[LM.LEFT_SHOULDER];
+  const rs = landmarks[LM.RIGHT_SHOULDER];
+  const lh = landmarks[LM.LEFT_HIP];
+  const rh = landmarks[LM.RIGHT_HIP];
+  if (!ls || !rs || !lh || !rh) {
+    return 'oblique';
+  }
+  const vis = Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility);
+  if (vis < 0.4) {
+    return 'oblique';
+  }
+  const shW = Math.abs(ls.x - rs.x) * aspectRatio;
+  const shMidX = ((ls.x + rs.x) * 0.5) * aspectRatio;
+  const shMidY = (ls.y + rs.y) * 0.5;
+  const hpMidX = ((lh.x + rh.x) * 0.5) * aspectRatio;
+  const hpMidY = (lh.y + rh.y) * 0.5;
+  const torsoLen = Math.hypot(shMidX - hpMidX, shMidY - hpMidY);
+  if (torsoLen < 0.05) {
+    return 'oblique';
+  }
+  const ratio = shW / torsoLen;
+  if (ratio >= 0.56) {
+    return 'front';
+  }
+  if (ratio >= 0.42) {
+    return 'oblique';
+  }
+  return 'side';
+}
+
 /**
  * 3D 耸肩相对高度指标：肩中点沿人体纵轴相对躯干长度的位置比例。
  */

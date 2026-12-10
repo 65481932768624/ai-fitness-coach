@@ -39,12 +39,14 @@
  */
 
 import { PAIRS, TRIPLES } from '../constants/landmarks';
-import type { CameraGuide, ExerciseConfig, JointRule } from '../types/exercise';
+import type { CameraGuide, ExerciseConfig, JointRule, RepCounterConfig } from '../types/exercise';
 
 /** 一个动作的精调覆盖 */
 export interface Refinement {
   /** 覆盖规则（整体替换） */
   rules?: JointRule[];
+  /** 覆盖计数状态机（消除实测极值死区） */
+  repCounter?: RepCounterConfig;
   /** 覆盖要领 */
   coachingCues?: string[];
   /** 覆盖常见错误 */
@@ -256,7 +258,7 @@ const SQUAT_RULES: JointRule[] = [
     id: 'hip-depth',
     label: '髋部折叠',
     triple: TRIPLES.LEFT_HIP,
-    targetRange: [55, 145],
+    targetRange: [42, 145],
     messageLow: '髋折太多了，上身别趴下去',
     messageHigh: '髋没折够，屁股往后坐',
     severity: 'warn',
@@ -293,7 +295,7 @@ const SQUAT_RULES: JointRule[] = [
     triple: TRIPLES.LEFT_KNEE,
     rightTriple: TRIPLES.RIGHT_KNEE,
     metric: 'bilateralDiff',
-    targetRange: [0, 15],
+    targetRange: [0, 26],
     messageLow: '双腿发力对称',
     messageHigh: '左右膝角差太多，重心歪了，注意双脚均衡发力',
     severity: 'warn',
@@ -496,7 +498,7 @@ const BENCHPRESS_RULES: JointRule[] = [
     id: 'shoulder-angle',
     label: '大臂夹角',
     triple: TRIPLES.LEFT_ARM_TORSO,
-    targetRange: [45, 80],
+    targetRange: [38, 98],
     messageLow: '肘收太紧了，稍微打开一点，不然前臂使不上力',
     messageHigh: '大臂摊太开，肩关节压力大，收到约 60°',
     severity: 'error',
@@ -630,15 +632,26 @@ const CURL_RULES: JointRule[] = [
   {
     id: 'elbow-drift',
     label: '大臂固定',
+    triple: PAIRS.LEFT_UPPER_ARM,
+    metric: 'vAngle',
+    targetRange: [0, 36],
+    messageLow: '大臂贴紧身侧',
+    messageHigh: '大臂往前甩了，夹紧身侧别抬肘借力',
+    severity: 'error',
+    weight: 20,
+    activePhases: ['moving', 'bottom'],
+  },
+  {
+    id: 'torso-lean',
+    label: '躯干后仰',
     triple: PAIRS.LEFT_TORSO_AXIS,
     metric: 'vAngle',
-    targetRange: [0, 15],
-    messageLow: '身体太直了，轻微前倾站稳',
-    messageHigh: '身体后仰借力了，站直，大臂夹紧躯干',
+    targetRange: [0, 18],
+    messageLow: '站稳挺胸',
+    messageHigh: '身体后仰借力了，收紧核心站直，别靠甩腰举起来',
     severity: 'error',
-    weight: 25,
-    activePhases: ['bottom'],
-    // 区间来自实测：躯干倾角 max=15.9°，取 15 作为上限
+    weight: 20,
+    activePhases: ['moving', 'bottom'],
   },
   /*
    * ============ 新增：左右手对称（symmetry 类） ============
@@ -656,7 +669,7 @@ const CURL_RULES: JointRule[] = [
     triple: TRIPLES.LEFT_ELBOW,
     rightTriple: TRIPLES.RIGHT_ELBOW,
     metric: 'bilateralDiff',
-    targetRange: [0, 18],
+    targetRange: [0, 26],
     messageLow: '左右手臂弯举很同步',
     messageHigh: '左右手弯举幅度不对称，弱侧先做、强侧配合弱侧节奏',
     severity: 'warn',
@@ -686,6 +699,65 @@ const CURL_MISTAKES = [
 ];
 
 /* ------------------------------------------------------------------ */
+/* 5 动作无缝计数状态机（消除实测极值死区）                            */
+/* ------------------------------------------------------------------ */
+
+const PULLDOWN_REP_COUNTER: RepCounterConfig = {
+  phases: [
+    { phase: 'top', label: '伸展', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+    { phase: 'moving', label: '下拉中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [98, 145] } },
+    { phase: 'bottom', label: '收紧', condition: { triple: TRIPLES.LEFT_ELBOW, range: [0, 98] } },
+  ],
+  completePhase: 'top',
+  requiredIntermediatePhase: 'bottom',
+  minRepIntervalMs: 850,
+};
+
+const SQUAT_REP_COUNTER: RepCounterConfig = {
+  phases: [
+    { phase: 'top', label: '站立', condition: { triple: TRIPLES.LEFT_KNEE, range: [152, 180] } },
+    { phase: 'moving', label: '下蹲中', condition: { triple: TRIPLES.LEFT_KNEE, range: [105, 152] } },
+    { phase: 'bottom', label: '底部', condition: { triple: TRIPLES.LEFT_KNEE, range: [0, 105] } },
+  ],
+  completePhase: 'top',
+  requiredIntermediatePhase: 'bottom',
+  minRepIntervalMs: 850,
+};
+
+const LATERAL_RAISE_REP_COUNTER: RepCounterConfig = {
+  phases: [
+    { phase: 'top', label: '放下', condition: { triple: TRIPLES.LEFT_ARM_TORSO, range: [0, 35] } },
+    { phase: 'moving', label: '抬起中', condition: { triple: TRIPLES.LEFT_ARM_TORSO, range: [35, 72] } },
+    { phase: 'bottom', label: '肩高', condition: { triple: TRIPLES.LEFT_ARM_TORSO, range: [72, 180] } },
+  ],
+  completePhase: 'top',
+  requiredIntermediatePhase: 'bottom',
+  minRepIntervalMs: 800,
+};
+
+const BENCHPRESS_REP_COUNTER: RepCounterConfig = {
+  phases: [
+    { phase: 'top', label: '推起', condition: { triple: TRIPLES.LEFT_ELBOW, range: [140, 180] } },
+    { phase: 'lowering', label: '下放中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [100, 140] } },
+    { phase: 'bottom', label: '触胸', condition: { triple: TRIPLES.LEFT_ELBOW, range: [0, 100] } },
+  ],
+  completePhase: 'top',
+  requiredIntermediatePhase: 'bottom',
+  minRepIntervalMs: 850,
+};
+
+const CURL_REP_COUNTER: RepCounterConfig = {
+  phases: [
+    { phase: 'top', label: '伸直', condition: { triple: TRIPLES.LEFT_ELBOW, range: [145, 180] } },
+    { phase: 'moving', label: '弯举中', condition: { triple: TRIPLES.LEFT_ELBOW, range: [80, 145] } },
+    { phase: 'bottom', label: '收紧', condition: { triple: TRIPLES.LEFT_ELBOW, range: [0, 80] } },
+  ],
+  completePhase: 'top',
+  requiredIntermediatePhase: 'bottom',
+  minRepIntervalMs: 800,
+};
+
+/* ------------------------------------------------------------------ */
 /* 导出                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -693,6 +765,7 @@ const CURL_MISTAKES = [
 export const REFINED_5: Record<string, Refinement> = {
   'wide-pulldown': {
     rules: PULLDOWN_RULES,
+    repCounter: PULLDOWN_REP_COUNTER,
     coachingCues: PULLDOWN_CUES,
     mistakes: PULLDOWN_MISTAKES,
     camera: PULLDOWN_CAMERA,
@@ -700,6 +773,7 @@ export const REFINED_5: Record<string, Refinement> = {
   },
   'barbell-squat': {
     rules: SQUAT_RULES,
+    repCounter: SQUAT_REP_COUNTER,
     coachingCues: SQUAT_CUES,
     mistakes: SQUAT_MISTAKES,
     camera: SQUAT_CAMERA,
@@ -707,6 +781,7 @@ export const REFINED_5: Record<string, Refinement> = {
   },
   'db-lateral-raise': {
     rules: LATERAL_RAISE_RULES,
+    repCounter: LATERAL_RAISE_REP_COUNTER,
     coachingCues: LATERAL_RAISE_CUES,
     mistakes: LATERAL_RAISE_MISTAKES,
     camera: LATERAL_RAISE_CAMERA,
@@ -714,6 +789,7 @@ export const REFINED_5: Record<string, Refinement> = {
   },
   benchpress: {
     rules: BENCHPRESS_RULES,
+    repCounter: BENCHPRESS_REP_COUNTER,
     coachingCues: BENCHPRESS_CUES,
     mistakes: BENCHPRESS_MISTAKES,
     camera: BENCHPRESS_CAMERA,
@@ -721,6 +797,7 @@ export const REFINED_5: Record<string, Refinement> = {
   },
   'db-curl': {
     rules: CURL_RULES,
+    repCounter: CURL_REP_COUNTER,
     coachingCues: CURL_CUES,
     mistakes: CURL_MISTAKES,
     camera: CURL_CAMERA,
@@ -737,6 +814,7 @@ export function applyRefinement(config: ExerciseConfig): ExerciseConfig {
   return {
     ...config,
     rules: r.rules ?? config.rules,
+    repCounter: r.repCounter ?? config.repCounter,
     camera: r.camera ?? config.camera,
     tips: r.tips ?? config.tips,
     guidance: config.guidance

@@ -29,9 +29,12 @@ import {
   calcKneeValgusRatio,
   calcBilateralAngleDiff,
   extractUnitBoneVectors,
+  detectCameraView,
 } from '../src/engine/pose3d';
 import { extractFrameFeature, resampleSequence, SEQ_LEN, FEAT_DIM } from '../src/engine/featureExtractor';
 import { DtwFormEvaluator } from '../src/engine/dtwEvaluator';
+import { REAL_5_DTW_TEMPLATES } from '../src/engine/templates/real5Templates';
+import { RepQualityAnalyzer } from '../src/engine/repQualityAnalyzer';
 import { TinyTemporalClassifier, FormModelClassifier, type TemporalCnnJsonWeights } from '../src/engine/modelClassifier';
 import { KeyframeCapturer } from '../src/engine/keyframeCapturer';
 
@@ -3292,6 +3295,243 @@ test('KeyframeCapturer 在无浏览器 DOM 环境下安全降级返回 null', ()
   const cap = new KeyframeCapturer();
   assertEqual(cap.buildCollage(0.5), null, 'Node 环境无 document 时应安全返回 null');
   assertEqual(cap.size(), 0, '缓冲应为空');
+});
+
+/* ------------------------------------------------------------------ */
+/* T9 12 视频实测校准：机位识别、双条件耸肩、多次摇晃、半程折返、实拍 DTW */
+/* ------------------------------------------------------------------ */
+
+suite('T9 实测校准与防漏检回归');
+
+function make2DNormalizedHuman(shWidth = 0.24): Landmark[] {
+  const pts: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 }));
+  pts[LM.NOSE] = { x: 0.5, y: 0.16, z: 0, visibility: 1 };
+  pts[LM.LEFT_EAR] = { x: 0.5 - 0.04, y: 0.16, z: 0, visibility: 1 };
+  pts[LM.RIGHT_EAR] = { x: 0.5 + 0.04, y: 0.16, z: 0, visibility: 1 };
+  pts[LM.MOUTH_LEFT] = { x: 0.5 - 0.02, y: 0.19, z: 0, visibility: 1 };
+  pts[LM.MOUTH_RIGHT] = { x: 0.5 + 0.02, y: 0.19, z: 0, visibility: 1 };
+  pts[LM.LEFT_SHOULDER] = { x: 0.5 - shWidth / 2, y: 0.30, z: 0, visibility: 1 };
+  pts[LM.RIGHT_SHOULDER] = { x: 0.5 + shWidth / 2, y: 0.30, z: 0, visibility: 1 };
+  pts[LM.LEFT_ELBOW] = { x: 0.5 - shWidth / 2 - 0.02, y: 0.45, z: 0, visibility: 1 };
+  pts[LM.RIGHT_ELBOW] = { x: 0.5 + shWidth / 2 + 0.02, y: 0.45, z: 0, visibility: 1 };
+  pts[LM.LEFT_WRIST] = { x: 0.5 - shWidth / 2 - 0.02, y: 0.60, z: 0, visibility: 1 };
+  pts[LM.RIGHT_WRIST] = { x: 0.5 + shWidth / 2 + 0.02, y: 0.60, z: 0, visibility: 1 };
+  pts[LM.LEFT_HIP] = { x: 0.5 - 0.08, y: 0.60, z: 0, visibility: 1 };
+  pts[LM.RIGHT_HIP] = { x: 0.5 + 0.08, y: 0.60, z: 0, visibility: 1 };
+  pts[LM.LEFT_KNEE] = { x: 0.5 - 0.08, y: 0.78, z: 0, visibility: 1 };
+  pts[LM.RIGHT_KNEE] = { x: 0.5 + 0.08, y: 0.78, z: 0, visibility: 1 };
+  pts[LM.LEFT_ANKLE] = { x: 0.5 - 0.08, y: 0.95, z: 0, visibility: 1 };
+  pts[LM.RIGHT_ANKLE] = { x: 0.5 + 0.08, y: 0.95, z: 0, visibility: 1 };
+  return pts;
+}
+
+test('detectCameraView 正确区分 front / oblique / side', () => {
+  // 躯干长 = 0.30；aspect=1 时 ratio = shWidth / 0.30
+  assertEqual(detectCameraView(make2DNormalizedHuman(0.24), 1), 'front', 'ratio=0.80 应为 front');
+  assertEqual(detectCameraView(make2DNormalizedHuman(0.15), 1), 'oblique', 'ratio=0.50 应为 oblique');
+  assertEqual(detectCameraView(make2DNormalizedHuman(0.09), 1), 'side', 'ratio=0.30 应为 side');
+});
+
+test('ShrugMonitor.pushEnhanced：低头不误报，真双侧/单侧耸肩触发且冷却后可复报', () => {
+  const shrug = new ShrugMonitor();
+  // 1) 建立 25 帧基线
+  for (let i = 0; i < 25; i += 1) {
+    assertEqual(
+      shrug.pushEnhanced(make2DNormalizedHuman(), { exerciseId: 'db-lateral-raise', phase: 'moving', aspectRatio: 1 }),
+      null,
+    );
+  }
+  // 2) 仅低头（口角 y 从 0.19 降到 0.25，肩膀与躯干长度不变）→ 0 误报
+  for (let i = 0; i < 15; i += 1) {
+    const nod = make2DNormalizedHuman();
+    nod[LM.MOUTH_LEFT].y = 0.25;
+    nod[LM.MOUTH_RIGHT].y = 0.25;
+    assertEqual(
+      shrug.pushEnhanced(nod, { exerciseId: 'db-lateral-raise', phase: 'moving', aspectRatio: 1 }),
+      null,
+      '低头时肩膀未相对髋部上提，不得误报耸肩',
+    );
+  }
+
+  // 3) 真双侧耸肩（双肩上提 0.035，neckDrop > 15% 且 torsoRise > 4.5%）连续 8 帧触发，冷却 10 帧后可复报
+  let hitCount = 0;
+  for (let i = 0; i < 30; i += 1) {
+    const pts = make2DNormalizedHuman();
+    pts[LM.LEFT_SHOULDER].y = 0.265;
+    pts[LM.RIGHT_SHOULDER].y = 0.265;
+    const v = shrug.pushEnhanced(pts, {
+      exerciseId: 'db-lateral-raise',
+      phase: 'moving',
+      aspectRatio: 1,
+      repeatCooldownFrames: 10,
+    });
+    if (v) hitCount += 1;
+  }
+  assertEqual(hitCount >= 2, true, `真双侧耸肩经冷却后应可复报 ≥2 次，实际 ${hitCount}`);
+
+  // 4) 单侧左肩耸起（仅左肩上提 0.03）
+  const uni = new ShrugMonitor();
+  for (let i = 0; i < 25; i += 1) {
+    uni.pushEnhanced(make2DNormalizedHuman(), { exerciseId: 'db-curl', phase: 'moving', aspectRatio: 1 });
+  }
+  let uniVerdict = null;
+  for (let i = 0; i < 12; i += 1) {
+    const pts = make2DNormalizedHuman();
+    pts[LM.LEFT_SHOULDER].y = 0.255;
+    const v = uni.pushEnhanced(pts, { exerciseId: 'db-curl', phase: 'moving', aspectRatio: 1 });
+    if (v) uniVerdict = v;
+  }
+  assertEqual(uniVerdict?.side, 'left', '单侧左肩耸起应报 left');
+
+  // 5) 高位下拉 top 阶段、深蹲、卧推跳过
+  assertEqual(
+    shrug.pushEnhanced(make2DNormalizedHuman(), { exerciseId: 'wide-pulldown', phase: 'top', aspectRatio: 1 }),
+    null,
+  );
+  assertEqual(
+    shrug.pushEnhanced(make2DNormalizedHuman(), { exerciseId: 'barbell-squat', phase: 'bottom', aspectRatio: 1 }),
+    null,
+  );
+  assertEqual(
+    shrug.pushEnhanced(make2DNormalizedHuman(), { exerciseId: 'benchpress', phase: 'bottom', aspectRatio: 1 }),
+    null,
+  );
+});
+
+test('SwayMonitor.push：卧推跳过、冷却复报、弯举 3D 前后甩腰触发', () => {
+  const sway = new SwayMonitor({ baselineWindow: 15, windowSize: 12, confirmFrames: 3, repeatCooldownFrames: 8 });
+  for (let i = 0; i < 20; i += 1) {
+    const pts = make2DNormalizedHuman();
+    pts[LM.LEFT_SHOULDER].x += 0.15;
+    pts[LM.RIGHT_SHOULDER].x += 0.15;
+    assertEqual(sway.push(pts, { exerciseId: 'benchpress' }), null, '卧推应跳过摇晃检测');
+  }
+
+  // 冷却复报验证（来回摆动确保不会随静止基线漂移）
+  for (let i = 0; i < 15; i += 1) {
+    sway.push(make2DNormalizedHuman(), { exerciseId: 'db-lateral-raise' });
+  }
+  let hits = 0;
+  for (let i = 0; i < 30; i += 1) {
+    const pts = make2DNormalizedHuman();
+    const dx = Math.sin((i * Math.PI) / 3) * 0.14;
+    pts[LM.LEFT_SHOULDER].x += dx;
+    pts[LM.RIGHT_SHOULDER].x += dx;
+    const v = sway.push(pts, { exerciseId: 'db-lateral-raise' });
+    if (v) hits += 1;
+  }
+  assertEqual(hits >= 2, true, `开启 repeatCooldownFrames 后应能复报 ≥2 次，实际 ${hits}`);
+
+  // 弯举 3D 前后甩腰触发
+  const sway3d = new SwayMonitor({ baselineWindow: 15, windowSize: 12, confirmFrames: 3, repeatCooldownFrames: 10 });
+  for (let i = 0; i < 15; i += 1) {
+    sway3d.push(make2DNormalizedHuman(), { exerciseId: 'db-curl', worldLandmarks: makeWorldHuman() });
+  }
+  let backForthMsg: string | null = null;
+  for (let i = 0; i < 18; i += 1) {
+    const w = makeWorldHuman();
+    const zShift = Math.sin((i * Math.PI) / 4) * 0.22;
+    w[LM.LEFT_SHOULDER].z = zShift;
+    w[LM.RIGHT_SHOULDER].z = zShift;
+    const v = sway3d.push(make2DNormalizedHuman(), { exerciseId: 'db-curl', worldLandmarks: w });
+    if (v) backForthMsg = v.message;
+  }
+  assertEqual(backForthMsg?.includes('前后晃动'), true, `应触发前后甩腰提示，实际 ${backForthMsg}`);
+});
+
+test('RepQualityAnalyzer：5 动作半程折返均检出，标准全程不误报，弯举抓甩大臂/后仰', () => {
+  setVideoAspectRatio(1);
+  const analyzer = new RepQualityAnalyzer();
+
+  const setJointAngle = (
+    pts: Landmark[],
+    vertexIdx: number,
+    endIdx: number,
+    originIdx: number,
+    deg: number,
+    len = 0.2,
+  ) => {
+    // originIdx -> vertexIdx 固定为竖直向下 (0, +1)，从 vertexIdx 旋转 deg 得到 endIdx
+    const vx = pts[vertexIdx].x;
+    const vy = pts[vertexIdx].y;
+    const ox = pts[originIdx].x;
+    const oy = pts[originIdx].y;
+    const baseAng = Math.atan2(oy - vy, ox - vx);
+    const rad = baseAng + (deg * Math.PI) / 180;
+    pts[endIdx] = { x: vx + Math.cos(rad) * len, y: vy + Math.sin(rad) * len, z: 0, visibility: 1 };
+  };
+
+  const runCurve = (
+    exId: string,
+    angles: number[],
+    mutate?: (pts: Landmark[], deg: number) => void,
+  ) => {
+    analyzer.reset();
+    let res = null;
+    for (let i = 0; i < angles.length; i += 1) {
+      const deg = angles[i];
+      const pts = make2DNormalizedHuman();
+      if (exId === 'barbell-squat') {
+        pts[LM.LEFT_HIP] = { x: 0.42, y: 0.40, z: 0, visibility: 1 };
+        pts[LM.LEFT_KNEE] = { x: 0.42, y: 0.62, z: 0, visibility: 1 };
+        setJointAngle(pts, LM.LEFT_KNEE, LM.LEFT_ANKLE, LM.LEFT_HIP, deg, 0.22);
+        // 同步设置右侧膝/踝保持水平对齐，避免单侧旋转制造假膝内扣
+        pts[LM.RIGHT_KNEE] = { x: 0.58, y: 0.62, z: 0, visibility: 1 };
+        pts[LM.RIGHT_ANKLE] = { x: pts[LM.LEFT_ANKLE].x + 0.16, y: pts[LM.LEFT_ANKLE].y, z: 0, visibility: 1 };
+      } else if (exId === 'db-lateral-raise') {
+        pts[LM.LEFT_HIP] = { x: 0.42, y: 0.60, z: 0, visibility: 1 };
+        pts[LM.LEFT_SHOULDER] = { x: 0.42, y: 0.30, z: 0, visibility: 1 };
+        setJointAngle(pts, LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_HIP, -deg, 0.16);
+      } else {
+        pts[LM.LEFT_SHOULDER] = { x: 0.42, y: 0.30, z: 0, visibility: 1 };
+        pts[LM.LEFT_ELBOW] = { x: 0.42, y: 0.48, z: 0, visibility: 1 };
+        setJointAngle(pts, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_SHOULDER, deg, 0.16);
+      }
+      if (mutate) mutate(pts, deg);
+      const out = analyzer.push(exId, pts, i * 100);
+      if (out) res = out;
+    }
+    return res;
+  };
+
+  const halfCurves: Array<[string, number[]]> = [
+    ['barbell-squat', [170, 160, 145, 132, 126, 132, 145, 155, 165, 172]],
+    ['db-lateral-raise', [15, 28, 45, 58, 60, 52, 40, 30, 20, 15]],
+    ['db-curl', [165, 150, 130, 118, 110, 118, 130, 145, 155, 165]],
+    ['benchpress', [165, 150, 130, 115, 110, 112, 125, 142, 158, 165]],
+    ['wide-pulldown', [165, 150, 132, 120, 115, 122, 135, 148, 160, 165]],
+  ];
+
+  for (const [exId, curve] of halfCurves) {
+    const res = runCurve(exId, curve);
+    assertEqual(res?.isHalfRep, true, `${exId} 半程折返应被检出 isHalfRep=true`);
+  }
+
+  // 标准深蹲全程（下到 80° 且慢放）应 0 问题
+  const cleanSquat = runCurve('barbell-squat', [172, 160, 140, 120, 100, 82, 80, 95, 115, 138, 155, 172]);
+  assertEqual(cleanSquat?.isHalfRep, false, '标准深蹲不应判半程');
+  assertEqual(cleanSquat?.issues.length, 0, `标准深蹲应 0 问题，实际 ${JSON.stringify(cleanSquat?.issues)}`);
+
+  // 弯举大臂前甩 + 躯干后仰
+  const badCurl = runCurve('db-curl', [165, 145, 120, 95, 65, 55, 75, 105, 135, 155, 165], (pts, deg) => {
+    // 躯干倾斜 ~28°（dx=0.16, dy=0.30），大臂相对竖直摆 ~45°（dx=0.18, dy=0.18），肘角仍按 deg 正常完成全程
+    pts[LM.LEFT_SHOULDER] = { x: 0.58, y: 0.30, z: 0, visibility: 1 };
+    pts[LM.LEFT_ELBOW] = { x: 0.76, y: 0.48, z: 0, visibility: 1 };
+    setJointAngle(pts, LM.LEFT_ELBOW, LM.LEFT_WRIST, LM.LEFT_SHOULDER, deg, 0.16);
+  });
+  assertEqual(badCurl?.issues.some((i) => i.ruleId === 'elbow-drift'), true, '弯举大臂前甩应被检出');
+  assertEqual(badCurl?.issues.some((i) => i.ruleId === 'torso-lean'), true, '弯举躯干后仰应被检出');
+});
+
+test('DtwFormEvaluator：5 个实拍标定模板自匹配相似度均 ≥98 分', () => {
+  const dtw = new DtwFormEvaluator();
+  for (const [exId, list] of Object.entries(REAL_5_DTW_TEMPLATES)) {
+    assertEqual(list.length >= 1, true, `${exId} 至少包含 1 套实拍模板`);
+    for (let i = 0; i < list.length; i += 1) {
+      const res = dtw.evaluate(exId, new Float32Array(list[i]))!;
+      assertEqual(res.similarityScore >= 98, true, `${exId}#${i} 实拍模板自匹配应 ≥98，实际 ${res.similarityScore}`);
+    }
+  }
 });
 
 /* ------------------------------------------------------------------ */
