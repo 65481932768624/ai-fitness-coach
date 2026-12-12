@@ -1,22 +1,19 @@
 /**
- * AudioCuePlayer —— 基于全局单例 Web Audio AudioContext 的预录中文语音 + 提示音引擎。
+ * AudioCuePlayer —— 基于全局单例 Web Audio AudioContext 的预录中文纠错语音 + 提示音引擎。
  *
- * 彻底解决手机端（微信 X5 WebView / iOS Safari / Android Chrome / 各国产浏览器）无声痛点：
- * 1. 全局单例 AudioContext 持续监听首触、页面恢复与 WeixinJSBridgeReady，
- *    即使打开摄像头（getUserMedia）导致 iOS/Android 暂停音频上下文也能自动恢复；
- * 2. 任何预录 WAV 或 Web Audio 提示音都在确认 ctx.state === 'running' 后再排程，
- *    彻底杜绝在 suspended/interrupted 状态下排程导致声音被吞掉的问题；
- * 3. 内置 49 条预录中文教练 WAV（覆盖全部核心纠错 + 动作要点 + 状态提示），
- *    经 AudioBufferSourceNode 播放，零拦截、<5ms 延迟、不依赖手机端残缺的 speechSynthesis；
- * 4. 解锁时同步预热 speechSynthesis 并选择中文语音，未命中预录 WAV 的长文案自动带
- *    Web Audio 提示音兜底（区分错误警示音 / 要领轻提示音 / 就绪音 / 计次音）。
+ * 专精「实时犯错精准提示」：
+ * 1. 全局单例 AudioContext 持续监听用户手势与页面恢复，不因首次点击而永久移除；
+ * 2. 预加载队列限流（并发 ≤2），绝不在 MediaPipe 启动时抢占手机 CPU/主线程导致掉帧；
+ * 3. 命中已解码的预录 WAV 时零延迟（<5ms）立即播报；未解码时只后台预取不延迟播放，
+ *    交由调用方当场发出 Web Audio 警示短音 + TTS，彻底杜绝「滞后 1–2 秒错位播报」；
+ * 4. 仅匹配精准的犯错纠错口令与机位/计次状态，绝不为「动作要领」发出提示音。
  */
 
-export type ToneKind = 'rep' | 'fault' | 'ready' | 'coaching';
+export type ToneKind = 'rep' | 'fault' | 'ready';
 
 /** 精确文案 → public/audio/cues/<id>.wav 映射表 */
 const CUE_AUDIO_MAP: Record<string, string> = {
-  // 耸肩 / 摇晃 / 侧平举 / 弯举（首批 12 条）
+  // 耸肩 / 摇晃 / 侧平举 / 弯举（首批 12 条核心语音）
   '耸肩借力了，把肩膀沉下去，远离耳朵': 'shrug-both',
   '左肩耸起来了，沉肩再发力': 'shrug-left',
   '右肩耸起来了，沉肩再发力': 'shrug-right',
@@ -34,7 +31,7 @@ const CUE_AUDIO_MAP: Record<string, string> = {
   '机位已就绪，开始训练': 'ready',
   '动作很标准，继续保持': 'rep-good',
 
-  // 深蹲 / 腿臀纠错
+  // 深蹲 / 腿臀精确纠错
   '没蹲到位，再往下坐，让大腿接近平行': 'squat-shallow',
   '没蹲到位，大腿到平行': 'squat-shallow',
   '前腿没蹲到位': 'squat-shallow',
@@ -52,7 +49,7 @@ const CUE_AUDIO_MAP: Record<string, string> = {
   '太直立了，髋部往后坐，让躯干自然前倾': 'hip-back',
   '髋没折够，屁股往后坐': 'hip-back',
 
-  // 卧推 / 推胸 / 肘肩保护
+  // 卧推 / 推胸 / 肘肩保护精确纠错
   '没下到位，下放到下胸、大臂略低于水平': 'bench-shallow',
   '下太深了，肩前侧吃不住，下胸就够': 'bench-deep',
   '下太深，肩会吃力': 'bench-deep',
@@ -71,7 +68,7 @@ const CUE_AUDIO_MAP: Record<string, string> = {
   '肘弯太多了，保持微屈固定住': 'elbow-bend',
   '肘别弯，保持微屈': 'elbow-bend',
 
-  // 高位下拉 / 划船 / 推举 / 通用幅度与节奏
+  // 高位下拉 / 划船 / 推伸 / 下放 / 节奏 / 不对称精确纠错
   '没拉到上胸，手肘再往下往后收': 'pulldown-low',
   '手臂没伸直，先让背阔肌完全拉长再下拉': 'pulldown-top',
   '没推到位，再推到接近伸直': 'push-short',
@@ -86,6 +83,11 @@ const CUE_AUDIO_MAP: Record<string, string> = {
   '下放不够，小臂到垂直': 'lower-short',
   '下放不够，腹肌保持张力': 'lower-short',
   '回落太浅，行程不够': 'lower-short',
+  '左右手弯举幅度不对称，弱侧先做、强侧配合弱侧节奏': 'asymmetry',
+  '左右手腕下拉高度不对称，弱侧注意同步收背': 'asymmetry',
+  '左右膝角差太多，重心歪了，注意双脚均衡发力': 'asymmetry',
+  '左右臂抬起高度不一致，放轻重量保持同步': 'asymmetry',
+  '杠铃推起左右不平衡，检查弱侧发力与握距': 'asymmetry',
   '幅度不够，再走深一点': 'half-rep',
   '下放太快了，用两到三秒控制住': 'tempo-fast',
   '下放太快了，用二头肌控制慢放两秒': 'tempo-fast',
@@ -94,13 +96,19 @@ const CUE_AUDIO_MAP: Record<string, string> = {
   '这一下停太久了，保持连贯的节奏': 'tempo-stall',
   '动作停住了，继续走完整个行程': 'tempo-stall',
   '动作在发抖，放慢一点，控制住全程': 'shape-shake',
+  '身体后仰借力了，收紧核心站直，别靠甩腰举起来': 'lean-back',
+  '后仰太多了，腰别反弓，收到 15° 以内': 'lean-back',
+  '别后仰，坐稳': 'lean-back',
+  '别后仰，躯干保持直立': 'lean-back',
+  '腹肌没卷起来，用腹部发力': 'core-brace',
+  '卷太多，腰别离垫': 'core-brace',
 
-  // 状态提示
+  // 会话状态
   '已暂停': 'paused',
   '继续加油': 'resumed',
 };
 
-/** 首次解锁时默认预解码的核心高频语音 ID（轻量 <1.3MB） */
+/** 首次解锁时优先轻载预解码的核心 12 条语音 */
 const CORE_PRELOAD_IDS = [
   'ready',
   'rep-good',
@@ -114,127 +122,80 @@ const CORE_PRELOAD_IDS = [
   'lat-high',
   'curl-low',
   'curl-drift',
-  'half-rep',
-  'tempo-fast',
-  'paused',
-  'resumed',
 ];
 
 /**
- * 将任意中文播报文案解析为预录 WAV ID（支持精确匹配 + 语义匹配，覆盖动作要点与全部核心犯错）。
+ * 精确解析文案对应的预录 WAV ID。
+ * - 「动作要领：...」一律返回 null（不再为要领播报任何提示音）；
+ * - 犯错文案先走精确表，再走严格无歧义短语匹配，避免误配错语音。
  */
 export function resolveCueId(text: string): string | null {
-  if (!text) {
+  if (!text || text.startsWith('动作要领')) {
     return null;
   }
   if (Object.prototype.hasOwnProperty.call(CUE_AUDIO_MAP, text)) {
     return CUE_AUDIO_MAP[text];
   }
 
-  // 1. 动作要领（周期性要点播报）优先匹配专属要领语音
-  if (text.startsWith('动作要领')) {
-    if (text.includes('吐气') || text.includes('吸气') || text.includes('呼吸') || text.includes('憋气')) {
-      return 'cue-breath';
-    }
-    if (text.includes('沉肩') || text.includes('耸肩')) {
-      return 'cue-shoulder';
-    }
-    if (text.includes('慢') || text.includes('离心') || text.includes('控制回') || text.includes('回落') || text.includes('下落')) {
-      return 'cue-eccentric';
-    }
-    if (text.includes('肩胛') || text.includes('夹背')) {
-      return 'cue-scapula';
-    }
-    if (text.includes('膝') || text.includes('脚尖')) {
-      return 'cue-knee-track';
-    }
-    if (text.includes('锁死') || text.includes('微屈') || text.includes('微曲')) {
-      return 'cue-no-lock';
-    }
-    if (text.includes('停顿') || text.includes('停 1 秒') || text.includes('停一下') || text.includes('顶峰')) {
-      return 'cue-peak-pause';
-    }
-    if (text.includes('六十度') || text.includes('60°') || text.includes('45°') || text.includes('外展')) {
-      return 'cue-elbow-angle';
-    }
-    if (text.includes('大臂') || text.includes('夹紧') || text.includes('肘不动') || text.includes('只有肘')) {
-      return 'cue-elbow-fix';
-    }
-    if (text.includes('核心') || text.includes('塌腰') || text.includes('背部挺直') || text.includes('卷骨盆') || text.includes('腰')) {
-      return 'cue-core';
-    }
-    if (text.includes('挺胸') || text.includes('坐直') || text.includes('直立')) {
-      return 'cue-chest-up';
-    }
-    if (text.includes('稳') || text.includes('匀速') || text.includes('甩') || text.includes('借力') || text.includes('晃')) {
-      return 'cue-stable';
-    }
-    // 其余未细分要领仍返回 null，走「轻提示音 + 安全 TTS」以免念错具体器材细节
-    return null;
-  }
-
-  // 2. 状态与入场提示
+  // 1. 机位/标准/暂停/恢复状态
   if (text.includes('机位已就绪')) return 'ready';
   if (text.includes('动作很标准')) return 'rep-good';
-  if (text.startsWith('开始') || text.includes('开始，坚持住')) return 'start-train';
   if (text === '已暂停') return 'paused';
   if (text === '继续加油') return 'resumed';
 
-  // 3. 耸肩与摇晃
+  // 2. 耸肩与摇晃（精确区分左右/前后/侧倾）
   if (text.includes('左肩耸')) return 'shrug-left';
   if (text.includes('右肩耸')) return 'shrug-right';
   if (text.includes('耸肩')) return 'shrug-both';
   if (text.includes('前后晃动')) return 'sway-bf';
   if (text.includes('身体歪') || text.includes('身体侧倾')) return 'sway-offset';
   if (text.includes('晃动') || text.includes('左右晃')) return 'sway-dyn';
-  if (text.includes('后仰')) return 'lean-back';
+  if (text.includes('后仰借力') || text.includes('后仰太多') || text.includes('别后仰') || text.includes('后仰幅度过大')) {
+    return 'lean-back';
+  }
 
-  // 4. 左右不对称
-  if (text.includes('不对称') || text.includes('不平衡') || text.includes('不一致') || text.includes('差太多')) {
+  // 3. 左右不对称
+  if (text.includes('不对称') || text.includes('左右不平衡') || text.includes('高度不一致') || text.includes('膝角差太多')) {
     return 'asymmetry';
   }
 
-  // 5. 侧平举 / 弯举
+  // 4. 侧平举 / 弯举
   if (text.includes('与肩平行') || text.includes('抬到肩高') || text.includes('外展轨迹偏离')) return 'lat-low';
   if (text.includes('超过肩线') || text.includes('抬太高') || text.includes('打开过头')) return 'lat-high';
   if (text.includes('大臂往前甩') || text.includes('大臂前后摆动')) return 'curl-drift';
   if (text.includes('没弯到位') || text.includes('弯举全程幅度')) return 'curl-low';
 
-  // 6. 深蹲 / 腿部 / 躯干
+  // 5. 深蹲 / 腿部 / 躯干
   if (text.includes('膝盖内扣') || text.includes('膝内扣')) return 'knee-valgus';
-  if (text.includes('没蹲到位') || text.includes('下蹲深度')) return 'squat-shallow';
+  if (text.includes('没蹲到位') || text.includes('下蹲深度或双膝')) return 'squat-shallow';
   if (text.includes('蹲太深')) return 'squat-deep';
   if (text.includes('前倾太多') || text.includes('俯身太多')) return 'torso-lean';
   if (text.includes('髋折太多')) return 'hip-fold';
-  if (text.includes('太直立') || text.includes('髋没折够')) return 'hip-back';
+  if (text.includes('太直立了') || text.includes('髋没折够')) return 'hip-back';
 
-  // 7. 卧推 / 推举 / 肘保护
+  // 6. 卧推 / 推举 / 肘关节保护
   if (text.includes('大臂摊太开') || text.includes('大臂夹角偏离')) return 'bench-flare';
   if (text.includes('下太深') || text.includes('蹬太深')) return 'bench-deep';
-  if (text.includes('没下到位') || text.includes('下放深度')) return 'bench-shallow';
-  if (text.includes('锁死') || text.includes('超伸') || text.includes('完全打直') || text.includes('伸太直') || text.includes('完全伸直')) {
+  if (text.includes('没下到位') || text.includes('下放深度或双臂')) return 'bench-shallow';
+  if (text.includes('别锁死') || text.includes('别超伸') || text.includes('完全打直') || text.includes('伸太直了') || text.includes('完全伸直了')) {
     return 'elbow-lock';
   }
-  if (text.includes('肘弯太多') || text.includes('肘别弯') || text.includes('肘角度变化过大')) {
-    return 'elbow-bend';
-  }
+  if (text.includes('肘弯太多') || text.includes('肘别弯') || text.includes('肘角度变化过大')) return 'elbow-bend';
 
-  // 8. 高位下拉 / 划船 / 推伸 / 下放
-  if (text.includes('没拉到') || text.includes('下拉不到位') || text.includes('拉太低')) return 'pulldown-low';
+  // 7. 高位下拉 / 推伸 / 下放
+  if (text.includes('没拉到上胸') || text.includes('下拉不到位') || text.includes('拉太低')) return 'pulldown-low';
   if (text.includes('手臂没伸直')) return 'pulldown-top';
   if (text.includes('没推到位') || text.includes('推得不够') || text.includes('没蹬到位') || text.includes('没伸到位') || text.includes('没伸直')) {
     return 'push-short';
   }
   if (text.includes('下放不够') || text.includes('回落太浅')) return 'lower-short';
 
-  // 9. 节奏 / 形态 / 核心
-  if (text.includes('太快') || text.includes('变快')) return 'tempo-fast';
-  if (text.includes('停太久') || text.includes('停住了')) return 'tempo-stall';
-  if (text.includes('发抖')) return 'shape-shake';
-  if (text.includes('幅度不够') || text.includes('半程')) return 'half-rep';
-  if (text.includes('腹肌') || text.includes('塌腰') || text.includes('卷太多') || text.includes('核心')) {
-    return 'core-brace';
-  }
+  // 8. 节奏 / 形态 / 半程 / 核心
+  if (text.includes('下放太快') || text.includes('明显变快')) return 'tempo-fast';
+  if (text.includes('停太久') || text.includes('动作停住了')) return 'tempo-stall';
+  if (text.includes('动作在发抖')) return 'shape-shake';
+  if (text.includes('幅度不够')) return 'half-rep';
+  if (text.includes('腹肌没卷起来') || text.includes('腰别离垫')) return 'core-brace';
 
   return null;
 }
@@ -252,12 +213,17 @@ function getBaseUrl(): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* 全局单例 Web Audio 上下文与解码缓存（跨页面切换保持解锁态）          */
+/* 全局单例 Web Audio 上下文、解码缓存与温和预加载队列                  */
 /* ------------------------------------------------------------------ */
 
 let sharedCtx: AudioContext | null = null;
 const decodedBuffers = new Map<string, AudioBuffer>();
 const inflightLoads = new Map<string, Promise<AudioBuffer | null>>();
+const preloadQueue: string[] = [];
+const queuedIds = new Set<string>();
+let activePreloads = 0;
+const MAX_CONCURRENT_PRELOADS = 2;
+
 let globalListenersAttached = false;
 let speechPrimed = false;
 const unlockListeners = new Set<(unlocked: boolean) => void>();
@@ -304,20 +270,22 @@ function notifyUnlockState(): void {
 }
 
 /**
- * 确保 AudioContext 处于 running 状态后再执行音频排程回调。
- * 修复 iOS Safari / Android 在 suspended/interrupted 状态下直接 start() 导致声音被吞掉的 bug。
+ * 确认 AudioContext 处于 running 时同步执行；若挂起则尝试 resume，
+ * 并在 250ms 新鲜窗口内补发，超时则丢弃避免滞后误报。
  */
 function runWhenContextRunning(ctx: AudioContext, fn: (c: AudioContext) => void): void {
   if (ctx.state === 'running') {
     fn(ctx);
     return;
   }
+  const requestedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   try {
     const p = ctx.resume();
     if (p && typeof p.then === 'function') {
       p.then(() => {
         notifyUnlockState();
-        if (ctx.state === 'running') {
+        const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - requestedAt;
+        if (ctx.state === 'running' && elapsed <= 250) {
           fn(ctx);
         }
       }).catch(() => {});
@@ -370,17 +338,36 @@ function loadCueBuffer(id: string, ctx: AudioContext): Promise<AudioBuffer | nul
   return task;
 }
 
-/** 预加载核心高频语音包到内存 */
-function preloadCoreCues(ctx: AudioContext): void {
+/** 温和限流预解码队列（最多同时 2 条，避免抢占 MediaPipe 推理帧率） */
+function drainPreloadQueue(ctx: AudioContext): void {
   if (typeof fetch !== 'function') {
     return;
   }
-  for (const id of CORE_PRELOAD_IDS) {
-    void loadCueBuffer(id, ctx);
+  while (activePreloads < MAX_CONCURRENT_PRELOADS && preloadQueue.length > 0) {
+    const id = preloadQueue.shift()!;
+    queuedIds.delete(id);
+    if (decodedBuffers.has(id)) {
+      continue;
+    }
+    activePreloads += 1;
+    void loadCueBuffer(id, ctx).finally(() => {
+      activePreloads -= 1;
+      drainPreloadQueue(ctx);
+    });
   }
 }
 
-/** 按当前动作的规则与要领文案预加载对应 WAV，保证训练时 0 延迟播放 */
+function enqueuePreloadIds(ids: string[], ctx: AudioContext): void {
+  for (const id of ids) {
+    if (!decodedBuffers.has(id) && !queuedIds.has(id) && !inflightLoads.has(id)) {
+      queuedIds.add(id);
+      preloadQueue.push(id);
+    }
+  }
+  drainPreloadQueue(ctx);
+}
+
+/** 按当前动作的规则纠错文案温和预加载对应 WAV（仅限纠错，不抢占推理帧率） */
 export function preloadCuesForTexts(texts: string[]): void {
   if (typeof fetch !== 'function') {
     return;
@@ -389,15 +376,15 @@ export function preloadCuesForTexts(texts: string[]): void {
   if (!ctx) {
     return;
   }
-  const ids = new Set<string>();
+  const ids: string[] = [];
   for (const t of texts) {
     const id = resolveCueId(t);
-    if (id) {
-      ids.add(id);
+    if (id && !ids.includes(id)) {
+      ids.push(id);
     }
   }
-  for (const id of ids) {
-    void loadCueBuffer(id, ctx);
+  if (ids.length > 0) {
+    enqueuePreloadIds(ids, ctx);
   }
 }
 
@@ -421,7 +408,7 @@ export function pickChineseVoice(): SpeechSynthesisVoice | null {
   }
 }
 
-/** 在用户手势内预热原生 speechSynthesis（iOS Safari 必须经手势预热才允许异步播报） */
+/** 在真实用户手势内预热原生 speechSynthesis（iOS Safari 必须经手势预热才允许异步播报） */
 function primeSpeechSynthesis(): void {
   if (speechPrimed || typeof window === 'undefined' || !('speechSynthesis' in window)) {
     return;
@@ -443,7 +430,6 @@ function primeSpeechSynthesis(): void {
 
 /**
  * 同步解锁全局 Web Audio 上下文与原生语音合成（必须在点击/触屏或微信 WeixinJSBridgeReady 内调用）。
- * 播放一帧静音采样激活 iOS / 微信 X5 音频硬件，并立即后台解码核心语音包。
  */
 export function unlockGlobalAudio(): boolean {
   primeSpeechSynthesis();
@@ -461,7 +447,7 @@ export function unlockGlobalAudio(): boolean {
     src.buffer = silent;
     src.connect(ctx.destination);
     src.start(0);
-    preloadCoreCues(ctx);
+    enqueuePreloadIds(CORE_PRELOAD_IDS, ctx);
     notifyUnlockState();
     return ctx.state === 'running';
   } catch {
@@ -471,8 +457,7 @@ export function unlockGlobalAudio(): boolean {
 
 /**
  * 在应用启动时挂载全局触屏/微信桥接/页面切回解锁监听：
- * 不再在首次解锁后永久移除监听——这样即使 getUserMedia 打开摄像头或切后台把
- * AudioContext 挂起，用户轻触屏幕或切回页面也能立即自动恢复声音。
+ * 即使打开摄像头（getUserMedia）或切后台挂起 AudioContext，轻触屏幕也能自动恢复。
  */
 export function initGlobalAudioUnlock(): void {
   if (globalListenersAttached || typeof document === 'undefined') {
@@ -491,14 +476,12 @@ export function initGlobalAudioUnlock(): void {
   document.addEventListener('pointerdown', tryUnlock, { capture: true, passive: true });
   document.addEventListener('click', tryUnlock, { capture: true, passive: true });
 
-  // 切回前台或相机权限弹窗关闭后自动尝试恢复音频上下文
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && sharedCtx && sharedCtx.state !== 'running') {
       void sharedCtx.resume().then(() => notifyUnlockState()).catch(() => {});
     }
   });
 
-  // 微信内置浏览器专属桥接事件：允许免手势自动解锁音频
   document.addEventListener(
     'WeixinJSBridgeReady',
     () => {
@@ -527,6 +510,7 @@ export function isMobileBrowser(): boolean {
 export class AudioCuePlayer {
   private currentSource: AudioBufferSourceNode | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
+  private playSeq = 0;
 
   static isAudioAvailable(): boolean {
     return getAudioContextCtor() !== null || (typeof window !== 'undefined' && typeof Audio !== 'undefined');
@@ -542,14 +526,17 @@ export class AudioCuePlayer {
     return unlockGlobalAudio();
   }
 
-  /** 预加载指定文案列表对应的预录语音 */
+  /** 温和预加载指定纠错文案列表对应的预录语音 */
   preloadForTexts(texts: string[]): void {
     preloadCuesForTexts(texts);
   }
 
   /**
-   * 尝试播放预录高清语音（优先 Web Audio AudioBufferSourceNode，100% 穿透手机/微信自动播放限制）。
-   * 命中并启动播放返回 true；未命中返回 false 交由 TTS 回退。
+   * 尝试零延迟播放预录高清语音。
+   * - 若 WAV 已解码在内存中：立即播报并返回 true；
+   * - 若尚未解码（例如冷启动首次命中某动作专属纠错）：后台触发加载供下次零延迟使用，
+   *   本次返回 false 交由调用方当场发警示短音 + TTS，彻底杜绝滞后 1–2 秒才错位响起！
+   * - 例外：机位就绪（ready）允许 450ms 内异步补播。
    */
   playCue(text: string, volume: number, rate: number): boolean {
     const id = resolveCueId(text);
@@ -562,10 +549,17 @@ export class AudioCuePlayer {
 
     const ctx = ensureSharedContext();
     if (ctx) {
+      const seq = ++this.playSeq;
       const playBuf = (buf: AudioBuffer) => {
+        if (seq !== this.playSeq) {
+          return;
+        }
         runWhenContextRunning(ctx, (runningCtx) => {
+          if (seq !== this.playSeq) {
+            return;
+          }
           try {
-            this.stop();
+            this.stop(false);
             const src = runningCtx.createBufferSource();
             const gain = runningCtx.createGain();
             src.buffer = buf;
@@ -592,13 +586,18 @@ export class AudioCuePlayer {
         return true;
       }
 
-      // 尚未完成解码时异步拉取解码并立即播放
+      // 后台预取供下一次零延迟播放
+      const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
       void loadCueBuffer(id, ctx).then((buf) => {
-        if (buf) {
+        if (!buf || id !== 'ready') {
+          return;
+        }
+        const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt;
+        if (elapsed <= 450) {
           playBuf(buf);
         }
       });
-      return true;
+      return id === 'ready';
     }
 
     // 极老环境回退 HTMLAudioElement
@@ -623,7 +622,7 @@ export class AudioCuePlayer {
 
   /**
    * 播放极短轻量 Web Audio 提示音（不依赖网络与外部音频文件）。
-   * 自带 350ms 同类防重，避免姿态监测与规则反馈叠出双音。
+   * 120ms 同类防重：避免同一帧姿态监测 + 规则反馈叠出双音，同时不影响连续犯错精准提示。
    */
   playTone(kind: ToneKind, volume = 0.7): void {
     if (volume <= 0) {
@@ -631,7 +630,7 @@ export class AudioCuePlayer {
     }
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const prevMs = lastToneAt.get(kind) ?? -Infinity;
-    if (nowMs - prevMs < 350) {
+    if (nowMs - prevMs < 120) {
       return;
     }
     lastToneAt.set(kind, nowMs);
@@ -643,8 +642,7 @@ export class AudioCuePlayer {
     runWhenContextRunning(ctx, (runningCtx) => {
       try {
         const now = runningCtx.currentTime;
-        const baseGain = kind === 'coaching' ? volume * 0.22 : volume * 0.34;
-        const gainLevel = Math.min(0.42, Math.max(0.08, baseGain));
+        const gainLevel = Math.min(0.42, Math.max(0.08, volume * 0.34));
         const notes: Array<[number, number, number]> =
           kind === 'rep'
             ? [
@@ -656,15 +654,10 @@ export class AudioCuePlayer {
                   [659.25, 0, 0.09],
                   [987.77, 0.09, 0.14],
                 ]
-              : kind === 'coaching'
-                ? [
-                    [523.25, 0, 0.08],
-                    [659.25, 0.085, 0.11],
-                  ]
-                : [
-                    [587.33, 0, 0.09],
-                    [440, 0.105, 0.13],
-                  ];
+              : [
+                  [587.33, 0, 0.09],
+                  [440, 0.105, 0.13],
+                ];
 
         for (const [freq, offset, dur] of notes) {
           const osc = runningCtx.createOscillator();
@@ -686,7 +679,10 @@ export class AudioCuePlayer {
   }
 
   /** 停止当前正在播放的预录语音 */
-  stop(): void {
+  stop(bumpSeq = true): void {
+    if (bumpSeq) {
+      this.playSeq += 1;
+    }
     if (this.currentSource) {
       try {
         this.currentSource.stop();

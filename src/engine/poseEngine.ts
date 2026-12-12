@@ -320,7 +320,7 @@ export class PoseEngine {
     this.startedAtIso = new Date().toISOString();
     this.status = 'running';
 
-    // 入场先预解码本动作相关语音包，再讲准备信息并启动周期性动作要领
+    // 入场温和预解码本动作的犯错纠错语音（不播报动作要领，不抢占摄像头与推理帧率）
     if (this.config) {
       const preloadTexts: string[] = [];
       for (const r of this.config.rules) {
@@ -328,16 +328,7 @@ export class PoseEngine {
         if (r.messageHigh) preloadTexts.push(r.messageHigh);
         if (r.tempo?.message) preloadTexts.push(r.tempo.message);
       }
-      for (const c of this.config.guidance?.coachingCues ?? []) {
-        preloadTexts.push(`动作要领：${c}`);
-      }
       this.feedback.preloadForTexts(preloadTexts);
-
-      const setup = this.config.guidance?.setupCues[0];
-      const intro = this.config.mode === 'hold'
-        ? `${this.config.name}开始，坚持住`
-        : `开始${this.config.name}`;
-      this.feedback.forceSpeak(setup ? `${intro}。${setup}` : intro, this.startedAtMs, 'status');
       this.coaching.start(this.startedAtMs);
     }
 
@@ -712,12 +703,17 @@ export class PoseEngine {
       if (v.ruleId === 'sway' || v.ruleId === 'shrug' || cycleAssess?.issues.some((i) => i.ruleId === v.ruleId)) {
         return true;
       }
-      const info = cueCtx.get(v.ruleId);
       const lastSpoken = this.cueLastSpokenAtMs.get(v.ruleId) ?? -Infinity;
-      // 6 秒冷却期内不再重复刷同一条，防止 0.1 秒内把 3 次额度耗尽
-      if (now - lastSpoken < 6000) {
+      // 3 秒冷却（与语音去重一致），保证连续做错时每次都能及时准确纠错
+      if (now - lastSpoken < 3000) {
         return false;
       }
+      const rawViolation = violations.find((rv) => rv.ruleId === v.ruleId);
+      // 严重错误（error）及 5 大核心动作的规则违规绝不被疲劳策略静默，确保做错必响
+      if (rawViolation?.severity === 'error' || this.isCoreFive) {
+        return true;
+      }
+      const info = cueCtx.get(v.ruleId);
       const decision = decideCue({
         repIndex: Math.max(3, state.repCount),
         totalReps: 10,
@@ -992,12 +988,17 @@ export class PoseEngine {
 
   /** 播报并保持屏幕显示 2.8 秒（供周期质量、DTW、VLM 共用） */
   private speakAndStick(text: string, now: number): void {
-    this.feedback.speak(text, now, 'fault');
+    if (this.feedback.speak(text, now, 'fault')) {
+      triggerHaptic('fault');
+    }
     this.stickyFeedbackText = text;
     this.stickyFeedbackUntilMs = now + 2800;
   }
 
-  /** 投递一条周期性动作要领（沉肩/挺胸/呼吸等）。 */
+  /**
+   * 投递一条周期性动作要领：仅用于屏幕文字提示，绝不发出提示音/语音，
+   * 避免打断或干扰用户做错时的精准纠错提示。
+   */
   private deliverCoaching(errorSpoken: string | null, now: number): string | null {
     const cues = this.config?.guidance?.coachingCues ?? [];
     if (cues.length === 0 || errorSpoken) {
@@ -1007,7 +1008,7 @@ export class PoseEngine {
     if (!tick) {
       return null;
     }
-    return this.feedback.speak(tick.text, now, 'coaching') ? tick.text : null;
+    return tick.text;
   }
 
   /** 计算 hold 模式达标率 */

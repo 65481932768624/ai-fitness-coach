@@ -110,10 +110,9 @@ export function LiveTrainingPage(): JSX.Element {
     };
   }, [engine.isRunning, engine.engineRef]);
 
-  // 摄像头就绪后重新检查音频上下文（iOS/Android 打开摄像头流可能短暂打断 AudioContext）
+  // 摄像头就绪后仅检查音频解锁态（不在非手势回调中假解锁，若被摄像头挂起则弹出明确解锁按钮）
   useEffect(() => {
     if (camera.ready) {
-      unlockGlobalAudio();
       setAudioUnlocked(isGlobalAudioUnlocked());
     }
   }, [camera.ready]);

@@ -1,11 +1,11 @@
 /**
- * FeedbackManager —— 语音播报管理（预录 Web Audio 语音优先 + Web Speech API 安全回退 + 提示音兜底）。
+ * FeedbackManager —— 语音播报管理（专精犯错精准纠错提示 + 机位/计次提示音）。
  *
  * 特性：
  * - 同文案 3s 内去重，避免「复读机」；
  * - error 优先级高于 warn，严重错误抢播；
- * - 优先走全局单例 Web Audio 预录中文教练语音（覆盖全部核心纠错与动作要点，手机/微信 100% 发声）；
- * - 犯错提示自动配警示短音，动作要点配轻柔提示音，未命中预录语音时安全回退中文 TTS 并在静音环境兜底提示音；
+ * - 动作要领不再发出任何提示音，确保所有声音都对应真实犯错或明确状态；
+ * - 犯错时即刻响起精准警示音 + 预录中文教练语音（已解码零延迟；未解码立即回退中文 TTS，不滞后错位）；
  * - 可开关 / 调音量 / 调语速；支持重播上一条。
  */
 
@@ -19,12 +19,10 @@ import {
   type ToneKind,
 } from './audioCuePlayer';
 
-export type SpeechKind = 'fault' | 'coaching' | 'status';
+export type SpeechKind = 'fault' | 'status';
 
 function kindToTone(kind: SpeechKind): ToneKind {
-  if (kind === 'coaching') return 'coaching';
-  if (kind === 'status') return 'ready';
-  return 'fault';
+  return kind === 'status' ? 'ready' : 'fault';
 }
 
 export class FeedbackManager {
@@ -68,12 +66,12 @@ export class FeedbackManager {
     this.cuePlayer.unlock();
   }
 
-  /** 预加载当前动作相关语音包到内存 */
+  /** 温和预加载当前动作纠错语音包到内存 */
   preloadForTexts(texts: string[]): void {
     this.cuePlayer.preloadForTexts(texts);
   }
 
-  /** 播放极短轻量音效（计次成功 / 错误提醒 / 要点轻提示 / 机位就绪） */
+  /** 播放极短轻量音效（计次成功 / 错误提醒 / 机位就绪） */
   playTone(kind: ToneKind): void {
     if (!this.enabled) {
       return;
@@ -112,13 +110,14 @@ export class FeedbackManager {
 
   /**
    * 直接播报一段文案（带去重）。
+   * 动作要领（以「动作要领」开头）静默跳过，避免干扰犯错提示。
    * @param text 文案
    * @param timestampMs 时间戳（ms）
-   * @param kind 语义类型（fault / coaching / status），用于匹配提示音
+   * @param kind 语义类型（fault / status）
    * @returns 是否实际播报
    */
   speak(text: string, timestampMs: number, kind: SpeechKind = 'fault'): boolean {
-    if (!text || !this.enabled || !FeedbackManager.isSupported()) {
+    if (!text || text.startsWith('动作要领') || !this.enabled || !FeedbackManager.isSupported()) {
       return false;
     }
 
@@ -132,12 +131,10 @@ export class FeedbackManager {
     try {
       this.clearTimers();
 
-      // 1. 优先命中预录高清中文教练语音包（手机/微信零延迟、零 TTS 兼容坑）
+      // 1. 优先命中已解码的预录中文教练语音包（手机/微信零延迟、零 TTS 兼容坑）
       if (this.cuePlayer.playCue(text, this.volume, this.rate)) {
         if (kind === 'fault') {
-          this.cuePlayer.playTone('fault', this.volume * 0.72);
-        } else if (kind === 'coaching') {
-          this.cuePlayer.playTone('coaching', this.volume * 0.65);
+          this.cuePlayer.playTone('fault', this.volume * 0.78);
         }
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           window.speechSynthesis.cancel();
@@ -159,8 +156,8 @@ export class FeedbackManager {
         return true;
       }
 
-      // 3. 动态长文案回退 Web Speech API：
-      //    手机/微信浏览器下 TTS 经常静默或被系统拦截，先补一记清晰对应提示音确保必响
+      // 3. 未命中或尚未解码的动态纠错文案：
+      //    手机/微信端先当场发一记精准提示音，再走安全中文 TTS，绝不静默也不滞后
       const mobileFallbackPlayed = isWeChatBrowser() || isMobileBrowser();
       if (mobileFallbackPlayed) {
         this.cuePlayer.playTone(toneKind, this.volume);
@@ -211,7 +208,7 @@ export class FeedbackManager {
               if (!ttsStarted) {
                 triggerFallbackTone();
               }
-            }, 450);
+            }, 400);
           }
         } catch {
           triggerFallbackTone();
@@ -239,7 +236,7 @@ export class FeedbackManager {
     }
   }
 
-  /** 强制播报（忽略去重，用于入场提示 / 重播） */
+  /** 强制播报（忽略去重，用于机位就绪 / 重播） */
   forceSpeak(text: string, timestampMs: number, kind: SpeechKind = 'status'): boolean {
     this.lastSpokenAt.delete(text);
     return this.speak(text, timestampMs, kind);

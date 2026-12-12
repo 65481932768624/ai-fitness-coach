@@ -3635,7 +3635,7 @@ test('SwayMonitor.push：15fps 低帧率侧平举 3D 前后甩腰触发，走近
   assertEqual(bfHit!.message.includes('前后晃动'), true, `应提示前后晃动，实际 ${bfHit!.message}`);
 });
 
-test('AudioCuePlayer 预录高清语音包覆盖全部核心纠错与动作要点且 WAV 文件均真实存在', () => {
+test('AudioCuePlayer 精准覆盖全部犯错纠错语音、WAV 文件真实存在且静默动作要领', () => {
   const player = new AudioCuePlayer();
   const requiredCues = [
     '耸肩借力了，把肩膀沉下去，远离耳朵',
@@ -3652,23 +3652,20 @@ test('AudioCuePlayer 预录高清语音包覆盖全部核心纠错与动作要�
     '左右手弯举幅度不对称，弱侧先做、强侧配合弱侧节奏',
     '幅度不够，再走深一点',
     '下放太快了，用两到三秒控制住',
-    '动作要领：发力时吐气，还原时吸气',
-    '动作要领：下放慢一点，两到三秒控制回位',
-    '动作要领：全程沉肩，不要耸肩。',
-    '动作要领：全程背部挺直，弯腰会让腰椎压力骤增。',
-    '动作要领：膝盖沿脚尖方向',
-    '动作要领：大臂夹紧身体，不要张开',
     '机位已就绪，开始训练',
     '已暂停',
     '继续加油',
   ];
   const cuesDir = path.resolve(process.cwd(), 'public/audio/cues');
   for (const cue of requiredCues) {
-    assertEqual(player.hasCue(cue), true, `语音包缺少口令：${cue}`);
+    assertEqual(player.hasCue(cue), true, `语音包缺少纠错口令：${cue}`);
     const id = resolveCueId(cue)!;
     const wavPath = path.join(cuesDir, `${id}.wav`);
     assertEqual(fs.existsSync(wavPath), true, `预录音频文件缺失：${wavPath}`);
   }
+  // 动作要领不应匹配任何音频口令
+  assertEqual(player.hasCue('动作要领：发力时吐气，还原时吸气'), false, '动作要领不应触发提示音');
+  assertEqual(player.hasCue('动作要领：全程沉肩，不要耸肩。'), false, '动作要领不应触发提示音');
 });
 
 /* ------------------------------------------------------------------ */
