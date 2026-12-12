@@ -10,8 +10,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CDN_FULL_MODEL_PATH,
-  CDN_MODEL_PATH,
-  LOCAL_FULL_MODEL_PATH,
   LOCAL_MODEL_PATH,
   STORAGE_MODEL_TIER_KEY,
   UI_UPDATE_INTERVAL_MS,
@@ -126,12 +124,11 @@ export function usePoseEngine(
       });
 
       const tier = loadModelTier();
-      // 默认直接加载本地自托管 lite 模型（与本地 WASM 配合秒开，不再先请求不存在的 full 造成 404 重试）；
-      // 仅在用户显式切到高精度档时才尝试 full。
+      // LOCAL_MODEL_PATH 内部已内置 5 节点 Brotli 竞速 + 本地兜底，不再请求不存在的 LOCAL_FULL_MODEL_PATH 造成 404 浪费
       const candidates =
         tier === 'full'
-          ? [LOCAL_FULL_MODEL_PATH, LOCAL_MODEL_PATH, CDN_FULL_MODEL_PATH, CDN_MODEL_PATH]
-          : [LOCAL_MODEL_PATH, CDN_MODEL_PATH];
+          ? [CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH]
+          : [LOCAL_MODEL_PATH];
 
       setError(null);
       let initialized = false;

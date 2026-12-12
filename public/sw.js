@@ -27,7 +27,7 @@
  * 部署新版本时改这个常量即可。
  */
 
-const CACHE_VERSION = 'v10';
+const CACHE_VERSION = 'v11';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const MODEL_CACHE = `model-${CACHE_VERSION}`;
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
@@ -106,21 +106,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 模型与 WASM：cache-first
+  // 模型与 WASM 由 PoseDetector 直接使用独立 CacheStorage（fitness-pose-assets-v1）管理，
+  // 避免 SW 克隆 11MB 大流引起手机端内存翻倍与 30s 超时中止
   if (isModelAsset(url)) {
-    event.respondWith(
-      caches.match(req).then(
-        (hit) =>
-          hit ||
-          fetch(req).then((res) => {
-            if (res.ok) {
-              const clone = res.clone();
-              caches.open(MODEL_CACHE).then((c) => c.put(req, clone));
-            }
-            return res;
-          }),
-      ),
-    );
     return;
   }
 

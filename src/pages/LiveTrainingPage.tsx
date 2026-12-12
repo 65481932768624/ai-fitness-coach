@@ -28,6 +28,7 @@ import {
   onAudioUnlockChange,
   unlockGlobalAudio,
 } from '../engine/audioCuePlayer';
+import { getPoseLoadProgress, onPoseLoadProgress, type PoseLoadProgress } from '../engine/poseDetector';
 import { startPoseWarmupNow } from '../utils/poseWarmup';
 import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
 import { makeSessionId, storage } from '../services/storage';
@@ -85,7 +86,11 @@ export function LiveTrainingPage(): JSX.Element {
   const [stickyAlert, setStickyAlert] = useState<{ label: string; message: string } | null>(null);
   const stickyAlertTimerRef = useRef<number | null>(null);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isGlobalAudioUnlocked());
+  const [poseProgress, setPoseProgress] = useState<PoseLoadProgress>(() => getPoseLoadProgress());
   const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
+
+  // 订阅姿态识别模型实时下载/初始化进度
+  useEffect(() => onPoseLoadProgress((p) => setPoseProgress(p)), []);
 
   // 订阅全局 Web Audio 解锁状态（微信/iOS 需手势解锁后才会发声）
   useEffect(() => {
@@ -407,7 +412,7 @@ export function LiveTrainingPage(): JSX.Element {
   } else if (!engine.isReady && engineStarting) {
     bannerVisible = true;
     bannerKind = 'loading';
-    bannerMessage = '正在加载姿态识别模型…';
+    bannerMessage = poseProgress.stage || '正在加载姿态识别模型…';
   } else if (engine.error) {
     bannerVisible = true;
     bannerKind = 'error';
