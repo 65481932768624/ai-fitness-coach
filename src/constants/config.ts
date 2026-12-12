@@ -64,8 +64,11 @@ export const CDN_MODEL_PATH =
 export const CDN_FULL_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-/** MediaPipe WASM 文件根目录（CDN） */
-export const MEDIAPIPE_WASM_ROOT =
+/** MediaPipe WASM 文件根目录（优先本地自托管，支持 SW cache-first 秒开；失败时再回退 CDN） */
+export const MEDIAPIPE_WASM_ROOT = `${BASE_URL}mediapipe`;
+
+/** MediaPipe WASM 远程 CDN 兜底目录 */
+export const MEDIAPIPE_WASM_CDN_FALLBACK =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 
 /** localStorage key 前缀 */

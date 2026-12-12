@@ -28,6 +28,7 @@ import {
   onAudioUnlockChange,
   unlockGlobalAudio,
 } from '../engine/audioCuePlayer';
+import { startPoseWarmupNow } from '../utils/poseWarmup';
 import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
 import { makeSessionId, storage } from '../services/storage';
 import { useSpeech } from '../hooks/useSpeech';
@@ -247,8 +248,9 @@ export function LiveTrainingPage(): JSX.Element {
     engine.engineRef.current?.setSpeechVolume(speech.settings.volume);
   }, [engine.engineRef, speech.settings.enabled, speech.settings.volume, engine.isRunning]);
 
-  // 自动请求摄像头
+  // 挂载即并行启动摄像头授权 + 姿态识别模型预热（不再干等摄像头就绪后再开始加载模型）
   useEffect(() => {
+    startPoseWarmupNow();
     void camera.start();
     // 仅在挂载时请求一次
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -23,13 +23,13 @@ import type { FrameSnapshot, SessionSummary } from '../types/training';
 
 export type PoseModelTier = 'full' | 'lite';
 
-/** 读取姿态模型精度偏好（默认 'full'，3D 关键点显著更稳） */
+/** 读取姿态模型精度偏好（默认 'lite'，直接命中本地自托管模型避免 404 重试与长时间等待） */
 export function loadModelTier(): PoseModelTier {
   try {
     const v = localStorage.getItem(STORAGE_MODEL_TIER_KEY);
-    return v === 'lite' ? 'lite' : 'full';
+    return v === 'full' ? 'full' : 'lite';
   } catch {
-    return 'full';
+    return 'lite';
   }
 }
 
@@ -126,8 +126,8 @@ export function usePoseEngine(
       });
 
       const tier = loadModelTier();
-      // 优先使用本地自托管模型（避免国内网络直连 storage.googleapis.com 卡死），
-      // 仅在本地模型全部缺失时才回退 CDN。
+      // 默认直接加载本地自托管 lite 模型（与本地 WASM 配合秒开，不再先请求不存在的 full 造成 404 重试）；
+      // 仅在用户显式切到高精度档时才尝试 full。
       const candidates =
         tier === 'full'
           ? [LOCAL_FULL_MODEL_PATH, LOCAL_MODEL_PATH, CDN_FULL_MODEL_PATH, CDN_MODEL_PATH]

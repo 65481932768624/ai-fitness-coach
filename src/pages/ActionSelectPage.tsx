@@ -4,13 +4,14 @@
  * 简约目录页：居中标题 + 搜索入口（跳转至独立搜索页）+ 部位胶囊筛选 + 动作卡片网格。
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { ExerciseCard } from '../components/ExerciseCard';
 import { ExerciseSearchTrigger } from '../components/ExerciseSearchTrigger';
 import { EXERCISE_LIST } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
+import { scheduleIdlePoseWarmup } from '../utils/poseWarmup';
 
 type Filter = 'all' | ExerciseConfig['bodyPart'];
 
@@ -28,6 +29,10 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 export function ActionSelectPage(): JSX.Element {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
+
+  useEffect(() => {
+    scheduleIdlePoseWarmup();
+  }, []);
 
   const list = useMemo(
     () => (filter === 'all' ? EXERCISE_LIST : EXERCISE_LIST.filter((e) => e.bodyPart === filter)),

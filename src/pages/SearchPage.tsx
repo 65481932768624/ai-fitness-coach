@@ -12,6 +12,7 @@ import { Layout } from '../components/Layout';
 import { EXERCISE_LIST } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 import { HOT_SEARCH_KEYWORDS, matchExerciseKeyword } from '../utils/exerciseSearch';
+import { scheduleIdlePoseWarmup } from '../utils/poseWarmup';
 
 export function SearchPage(): JSX.Element {
   const navigate = useNavigate();
@@ -23,6 +24,7 @@ export function SearchPage(): JSX.Element {
 
   useEffect(() => {
     inputRef.current?.focus();
+    scheduleIdlePoseWarmup();
   }, []);
 
   const setQuery = (value: string): void => {
