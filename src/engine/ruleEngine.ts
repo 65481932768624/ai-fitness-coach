@@ -15,11 +15,10 @@ import {
   calcJointAngle,
   calcJointAngle3D,
   calcVerticalAngle,
-  calcVerticalAngle3D,
   calcVerticalDistance,
   getVideoAspectRatio,
 } from './angleCalculator';
-import { calcKneeValgusRatio2D, detectCameraView, type CameraViewAngle } from './pose3d';
+import { calcKneeValgusRatio2D, detectCameraView } from './pose3d';
 import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
 import { ConfidenceGate } from './confidenceGate';
 import type { CounterSide, ExerciseConfig, ExercisePhase, JointPoints, JointRule, JointTriple } from '../types/exercise';
@@ -185,33 +184,54 @@ export class RuleEngine {
         this.gate.isTripleValid(landmarks, otherTriple) &&
         isTripleNonDegenerate(landmarks, otherTriple, aspect);
 
-      let primaryViolation: RuleViolation | null = null;
-      if (primaryValid) {
-        const angle = this.measureWithView(landmarks, rule, primaryTriple, view, validWorld);
-        this.lastMeasurements.push({ ruleId: rule.id, value: angle });
-        this.updateDirection(rule.id, angle);
-        if (this.isRuleActive(rule, phase, rule.id)) {
-          primaryViolation = this.evaluateRule(rule, timestampMs, primaryTriple, angle, rule.id);
-        }
-      }
+      const primaryAngle = primaryValid ? this.measure(landmarks, rule, primaryTriple) : null;
+      const otherAngle = oppositeValid ? this.measure(landmarks, rule, otherTriple) : null;
 
-      let oppositeViolation: RuleViolation | null = null;
-      if (oppositeValid) {
-        const otherKey = `${rule.id}__${otherSide}`;
-        const otherAngle = this.measureWithView(landmarks, rule, otherTriple, view, validWorld);
-        if (!primaryValid) {
+      if (primaryAngle !== null) {
+        this.lastMeasurements.push({ ruleId: rule.id, value: primaryAngle });
+        this.updateDirection(rule.id, primaryAngle);
+      }
+      const otherKey = `${rule.id}__${otherSide}`;
+      if (otherAngle !== null) {
+        if (primaryAngle === null) {
           this.lastMeasurements.push({ ruleId: rule.id, value: otherAngle });
         }
         this.updateDirection(otherKey, otherAngle);
-        if (this.isRuleActive(rule, phase, otherKey)) {
-          oppositeViolation = this.evaluateRule(
-            rule,
-            timestampMs,
-            otherTriple,
-            otherAngle,
-            otherKey,
-          );
+      }
+
+      // 方向性幅度规则（如弯举幅度/下放幅度/侧平举高度）只评估当前正在发力的那一侧，
+      // 避免单侧弯举或交替弯举时，垂在身侧静止的另一只手轻微抖动 1.5° 就误报「没弯到位/留微屈」。
+      // 姿态稳定规则（如 elbow-drift 大臂固定、elbow-fixed 肘微屈、torso-lean 等）双侧同步评估，
+      // 无论左手还是右手大臂歪斜都能精准检出。
+      const hasDirectionGate = Boolean(rule.activeDirection && rule.activeDirection !== 'both');
+      let evalPrimary = primaryAngle !== null;
+      let evalOpposite = otherAngle !== null && !hasDirectionGate;
+
+      if (hasDirectionGate && primaryAngle !== null && otherAngle !== null) {
+        const primaryAtRest = isAngleAtRestExtreme(rule, primaryAngle);
+        const otherAtRest = isAngleAtRestExtreme(rule, otherAngle);
+        if (primaryAtRest && !otherAtRest) {
+          evalPrimary = false;
+          evalOpposite = true;
         }
+      } else if (hasDirectionGate && primaryAngle === null && otherAngle !== null) {
+        evalOpposite = true;
+      }
+
+      let primaryViolation: RuleViolation | null = null;
+      if (evalPrimary && primaryAngle !== null && this.isRuleActive(rule, phase, rule.id)) {
+        primaryViolation = this.evaluateRule(rule, timestampMs, primaryTriple, primaryAngle, rule.id);
+      }
+
+      let oppositeViolation: RuleViolation | null = null;
+      if (evalOpposite && otherAngle !== null && this.isRuleActive(rule, phase, otherKey)) {
+        oppositeViolation = this.evaluateRule(
+          rule,
+          timestampMs,
+          otherTriple,
+          otherAngle,
+          otherKey,
+        );
       }
 
       const chosen = pickWorseViolation(primaryViolation, oppositeViolation);
@@ -280,7 +300,7 @@ export class RuleEngine {
 
       let primaryViolation: RuleViolation | null = null;
       if (primaryValid) {
-        const angle = this.measureWithView(landmarks, rule, primaryTriple, view, validWorld);
+        const angle = this.measure(landmarks, rule, primaryTriple);
         this.lastMeasurements.push({ ruleId: rule.id, value: angle });
         this.updateDirection(rule.id, angle);
         primaryViolation = this.evaluateRule(rule, timestampMs, primaryTriple, angle, rule.id);
@@ -289,7 +309,7 @@ export class RuleEngine {
       let oppositeViolation: RuleViolation | null = null;
       if (oppositeValid) {
         const otherKey = `${rule.id}__${otherSide}`;
-        const otherAngle = this.measureWithView(landmarks, rule, otherTriple, view, validWorld);
+        const otherAngle = this.measure(landmarks, rule, otherTriple);
         if (!primaryValid) {
           this.lastMeasurements.push({ ruleId: rule.id, value: otherAngle });
         }
@@ -413,36 +433,6 @@ export class RuleEngine {
     const la = calcJointAngle(landmarks, leftTriple);
     const ra = calcJointAngle(landmarks, rightTriple);
     return Math.abs(la - ra);
-  }
-
-  /**
-   * 结合机位与 3D 关键点测量规则数值：
-   * - 正面机位下的大臂固定（elbow-drift）与躯干后仰（torso-lean）在前后方向偏移时
-   *   2D 投影几乎不变，因此同时参考 3D 空间竖直夹角（取更明显的一方），
-   *   让正面拍摄时「大臂前甩 / 身体后仰」与侧面拍摄一样精准检出。
-   */
-  private measureWithView(
-    landmarks: Landmark[],
-    rule: JointRule,
-    triple: JointPoints,
-    view: CameraViewAngle,
-    validWorld?: Landmark[],
-  ): number {
-    const val2D = this.measure(landmarks, rule, triple);
-    if (
-      (rule.metric ?? 'angle') === 'vAngle' &&
-      view === 'front' &&
-      validWorld &&
-      (rule.id === 'elbow-drift' || rule.id === 'torso-lean')
-    ) {
-      const wa = validWorld[triple.a];
-      const wb = validWorld[triple.b];
-      if (wa && wb && Math.hypot(wb.x - wa.x, wb.y - wa.y, wb.z - wa.z) >= 0.08) {
-        const val3D = calcVerticalAngle3D(wa, wb);
-        return Math.max(val2D, val3D);
-      }
-    }
-    return val2D;
   }
 
   /**
@@ -583,6 +573,22 @@ function isTripleNonDegenerate(
     }
   }
   return true;
+}
+
+/**
+ * 判断某侧关节角度是否明显处于方向性幅度规则的「对向静止位」
+ * （例如弯举时手臂自然下垂 >140°、侧平举时手臂垂于身侧 <35°），
+ * 用于单臂/交替训练时把方向性 ROM 规则切换到真正发力的一侧。
+ */
+function isAngleAtRestExtreme(rule: JointRule, angle: number): boolean {
+  const [low, high] = rule.targetRange;
+  if (rule.activeDirection === 'down') {
+    return angle > high + 35;
+  }
+  if (rule.activeDirection === 'up') {
+    return angle < low - 35;
+  }
+  return false;
 }
 
 /** 双侧均违规时取偏离目标区间更严重的一侧（单侧违规直接返回该侧） */

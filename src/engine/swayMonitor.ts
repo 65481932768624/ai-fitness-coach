@@ -249,8 +249,8 @@ export class SwayMonitor {
     const torsoGrowRatio = baseTorso2D > 0.05 ? (torso2D - baseTorso2D) / baseTorso2D : 0;
     const torsoShrinkRatio = baseTorso2D > 0.05 ? (baseTorso2D - torso2D) / baseTorso2D : 0;
     const isWalkingZoom = torsoGrowRatio > 0.13 || torsoShrinkRatio > 0.25;
-    // 兼容手机竖屏「上半身入镜」取景（髋点常在画面底部 y=0.88-0.96，躯干占比 0.45-0.65）
-    const hipsInFrame = lh.y <= 0.97 && rh.y <= 0.97 && torso2D <= 0.7;
+    // 兼容手机竖屏「上半身入镜」取景，同时排除贴近画框最底边（y>0.93）深度剧烈跳变的髋点
+    const hipsInFrame = lh.y <= 0.93 && rh.y <= 0.93 && torso2D <= 0.62;
     const lk = landmarks[25];
     const rk = landmarks[26];
     let standingLike = true;
@@ -294,7 +294,7 @@ export class SwayMonitor {
       if (wDy > 0.08) {
         const rawTiltZ = (Math.atan2(wShZ - wHpZ, wDy) * 180) / Math.PI;
         const tiltZ =
-          this.smoothTiltZ === null ? rawTiltZ : this.smoothTiltZ * 0.35 + rawTiltZ * 0.65;
+          this.smoothTiltZ === null ? rawTiltZ : this.smoothTiltZ * 0.3 + rawTiltZ * 0.7;
         this.smoothTiltZ = tiltZ;
         pushTimedVal(this.windowZ, tiltZ, nowMs, this.windowSize, this.windowSpanMs);
         pushTimedVal(this.baseBufZ, tiltZ, nowMs, this.baselineWindow, this.baselineSpanMs);
@@ -374,12 +374,12 @@ export class SwayMonitor {
     ) {
       const latestZ = this.windowZ[this.windowZ.length - 1].v;
       const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ);
-      // 经过 0.65/0.35 轻平滑后，单帧深度毛刺显著衰减；
-      // 同时覆盖「前后持续后仰/前倾 offset」与「前后往复甩腰 amplitude+velocity」，
-      // 解决此前只报左右摇晃、前后摇晃门槛过高且禁用 offset 导致不报错的问题。
-      const zOffsetThr = isLat ? 11.5 : 12;
-      const zAmpThr = isLat ? 13.5 : 14.5;
-      const zVelThr = isLat ? 1.15 : 1.25;
+      // 16 视频实测校准：正常弯举/侧平举因手臂抬起遮挡会产生 10-14° 单目深度漂移与 ≤1.52°/帧噪声；
+      // 只有真正的前后大幅摇晃（摆幅 ≥16-17.5° 且角速度 ≥1.55-1.65）或持续后仰/前倾（≥16-17° 持续 ≥260ms）才报警，
+      // 避免「稍微动一下就误报前后晃动」。
+      const zOffsetThr = isLat ? 16 : 17;
+      const zAmpThr = isLat ? 16 : 17.5;
+      const zVelThr = isLat ? 1.55 : 1.65;
       const zDynamicHit = statsZ.amplitude >= zAmpThr && statsZ.angularVelocity >= zVelThr;
       const zOffsetHit = !dynamicOnly && statsZ.offset >= zOffsetThr;
 
@@ -401,7 +401,9 @@ export class SwayMonitor {
       return null;
     }
     this.streakMs += dtMs;
-    if (this.streakMs + 1e-6 < this.confirmMs) {
+    const requiredConfirmMs =
+      isBackForth && reason === 'offset' ? Math.max(this.confirmMs, 260) : this.confirmMs;
+    if (this.streakMs + 1e-6 < requiredConfirmMs) {
       return null;
     }
     this.announced = true;
