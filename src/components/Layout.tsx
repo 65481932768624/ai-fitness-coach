@@ -6,7 +6,7 @@
  * 选中态用白实心反色——这是深色条上最省力的层级表达。
  */
 
-import { Activity, ShieldCheck } from 'lucide-react';
+import { Activity, Search, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { StorageNotice } from './StorageNotice';
@@ -72,7 +72,14 @@ export function Layout({ children, overlayHeader = false }: LayoutProps): JSX.El
             </NavLink>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Link
+              to="/search"
+              aria-label="搜索动作"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[.12] bg-white/[.08] text-white/80 transition hover:bg-white/[.16] hover:text-white"
+            >
+              <Search size={14} strokeWidth={2.2} />
+            </Link>
             <span className="hidden items-center gap-1.5 text-[11px] text-white/40 lg:flex">
               <ShieldCheck size={13} className="text-lime" strokeWidth={2} />
               本地运行 · 不上传

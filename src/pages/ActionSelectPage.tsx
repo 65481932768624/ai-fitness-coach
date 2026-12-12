@@ -1,14 +1,14 @@
 /**
  * ActionSelectPage —— 动作库。
  *
- * 简约目录页：居中标题 + 关键词搜索栏（实时弹出匹配动作）+ 部位胶囊筛选 + 动作卡片网格。
+ * 简约目录页：居中标题 + 搜索入口（跳转至独立搜索页）+ 部位胶囊筛选 + 动作卡片网格。
  */
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { ExerciseCard } from '../components/ExerciseCard';
-import { ExerciseSearchBar, matchExerciseKeyword } from '../components/ExerciseSearchBar';
+import { ExerciseSearchTrigger } from '../components/ExerciseSearchTrigger';
 import { EXERCISE_LIST } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 
@@ -28,16 +28,10 @@ const FILTERS: Array<{ key: Filter; label: string }> = [
 export function ActionSelectPage(): JSX.Element {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
-  const [query, setQuery] = useState('');
 
   const list = useMemo(
-    () =>
-      EXERCISE_LIST.filter(
-        (e) =>
-          (filter === 'all' || e.bodyPart === filter) &&
-          matchExerciseKeyword(e, query),
-      ),
-    [filter, query],
+    () => (filter === 'all' ? EXERCISE_LIST : EXERCISE_LIST.filter((e) => e.bodyPart === filter)),
+    [filter],
   );
 
   const handleSelect = (exercise: ExerciseConfig): void => {
@@ -56,13 +50,7 @@ export function ActionSelectPage(): JSX.Element {
           保持全身入镜，相对镜头 45° 最能拍摄到清晰的关节角度。
         </p>
 
-        <ExerciseSearchBar
-          exercises={EXERCISE_LIST}
-          query={query}
-          onQueryChange={setQuery}
-          onSelect={handleSelect}
-          className="mx-auto mt-6 max-w-[520px] text-left"
-        />
+        <ExerciseSearchTrigger className="mx-auto mt-6 max-w-[520px]" />
       </div>
 
       <div className="mt-8 flex flex-col items-center gap-3 border-b border-line pb-4 sm:flex-row sm:justify-between">
@@ -88,9 +76,7 @@ export function ActionSelectPage(): JSX.Element {
           })}
         </div>
 
-        <span className="shrink-0 text-[11.5px] text-ink-400">
-          {query.trim() ? `匹配 ${list.length} 个` : `共 ${list.length} 个动作`}
-        </span>
+        <span className="shrink-0 text-[11.5px] text-ink-400">共 {list.length} 个动作</span>
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -101,19 +87,7 @@ export function ActionSelectPage(): JSX.Element {
 
       {list.length === 0 && (
         <div className="mt-6 rounded-card border border-line-soft bg-paper-soft py-14 text-center">
-          <p className="text-[13px] text-ink-400">没有找到匹配的动作，换个关键词或部位试试。</p>
-          {(query.trim() || filter !== 'all') && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setFilter('all');
-              }}
-              className="mt-3 rounded-full border border-line bg-paper-pure px-4 py-1.5 text-[12px] text-ink-700 transition hover:border-ink-300"
-            >
-              重置筛选
-            </button>
-          )}
+          <p className="text-[13px] text-ink-400">这个部位还没有动作，换一个筛选试试。</p>
         </div>
       )}
 

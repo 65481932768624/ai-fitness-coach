@@ -45,6 +45,9 @@ const HomePage = lazy(() =>
 const ActionSelectPage = lazy(() =>
   import('./pages/ActionSelectPage').then((m) => ({ default: m.ActionSelectPage })),
 );
+const SearchPage = lazy(() =>
+  import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })),
+);
 const LiveTrainingPage = lazy(() =>
   import('./pages/LiveTrainingPage').then((m) => ({ default: m.LiveTrainingPage })),
 );
@@ -70,6 +73,7 @@ export function App(): JSX.Element {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/exercises" element={<ActionSelectPage />} />
+        <Route path="/search" element={<SearchPage />} />
         <Route path="/training/:exerciseId" element={<LiveTrainingPage />} />
         <Route path="/result" element={<ResultPage />} />
         <Route path="/contraindications" element={<ContraindicationPage />} />

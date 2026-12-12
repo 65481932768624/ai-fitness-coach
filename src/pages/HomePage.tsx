@@ -10,11 +10,10 @@
  *    数据报告白卡、深色收尾卡。
  */
 
-import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronRight, Play, ScanLine, ShieldCheck, Volume2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ExerciseCard } from '../components/ExerciseCard';
-import { ExerciseSearchBar } from '../components/ExerciseSearchBar';
+import { ExerciseSearchTrigger } from '../components/ExerciseSearchTrigger';
 import { Layout } from '../components/Layout';
 import { media } from '../constants/config';
 import { EXERCISE_LIST } from '../exercises';
@@ -50,7 +49,6 @@ const STATS = [
 
 export function HomePage(): JSX.Element {
   const navigate = useNavigate();
-  const [searchQuery, setSearchQuery] = useState('');
   const latest = trainingStore.getLatestSession();
   const featuredExercises = EXERCISE_LIST.slice(0, 6);
 
@@ -192,12 +190,8 @@ export function HomePage(): JSX.Element {
           </div>
 
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <ExerciseSearchBar
-              exercises={EXERCISE_LIST}
-              query={searchQuery}
-              onQueryChange={setSearchQuery}
-              onSelect={handleSelect}
-              placeholder="快速搜索动作…"
+            <ExerciseSearchTrigger
+              placeholder="搜索动作，如深蹲、划船、哑铃…"
               className="w-full sm:w-[270px]"
             />
             <button
