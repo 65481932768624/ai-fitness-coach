@@ -44,8 +44,10 @@ import type { CategorizedViolation } from '../src/engine/errorTaxonomy';
 import { decideCue, inferFatigue, inferPhase, CueTracker } from '../src/engine/cueSelector';
 
 import { ScoringEngine } from '../src/engine/scoringEngine';
+import fs from 'node:fs';
+import path from 'node:path';
 import { FeedbackManager } from '../src/engine/feedbackManager';
-import { AudioCuePlayer } from '../src/engine/audioCuePlayer';
+import { AudioCuePlayer, resolveCueId } from '../src/engine/audioCuePlayer';
 import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
 import { squatConfig } from '../src/exercises/squat';
 import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
@@ -741,14 +743,12 @@ test('浮点音量差异也能识别', () => {
 
 suite('T3 扩展性验证');
 
-test('注册表含手写 5 动作 + 71 库动作', () => {
+test('注册表含精简后的 37 个目标动作（benchpress + 36 库动作）', () => {
   const ids = Object.keys(EXERCISE_REGISTRY);
-  // 手写旗舰动作全部在位
-  for (const core of ['squat', 'pushup', 'plank', 'pulldown', 'benchpress']) {
+  for (const core of ['benchpress', 'wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'db-curl']) {
     assertEqual(ids.includes(core), true, `注册表应含 ${core}`);
   }
-  // 总数 = 5 手写 + 71 库（去掉 deadlift 标记不可用仍在注册表）− 与 benchpress-v7 重复项
-  assertEqual(EXERCISE_LIST.length >= 70, true, `动作列表应有 70+ 项，实际 ${EXERCISE_LIST.length}`);
+  assertEqual(EXERCISE_LIST.length, 37, `动作列表应为 37 项，实际 ${EXERCISE_LIST.length}`);
 });
 
 test('库动作与手写动作不重复注册', () => {
@@ -759,7 +759,7 @@ test('库动作与手写动作不重复注册', () => {
 
 test('库动作都有教学资料（guidance）与规则', () => {
   const lib = EXERCISE_LIST.filter((e) => e.guidance);
-  assertEqual(lib.length >= 70, true, `带 guidance 的动作应 ≥70，实际 ${lib.length}`);
+  assertEqual(lib.length, 37, `带 guidance 的动作应为 37，实际 ${lib.length}`);
   for (const e of lib.slice(0, 8)) {
     assertEqual(e.guidance.coachingCues.length > 0, true, `${e.name} 应有周期要领`);
     assertEqual(e.guidance.setupCues.length > 0, true, `${e.name} 应有器材准备提示`);
@@ -769,14 +769,15 @@ test('库动作都有教学资料（guidance）与规则', () => {
 });
 
 test('getExercise 按 id 返回配置，未知 id 返回 null', () => {
-  assertEqual(getExercise('squat')?.id, 'squat', '应返回深蹲配置');
+  assertEqual(getExercise('barbell-squat')?.id, 'barbell-squat', '应返回杠铃深蹲配置');
   assertEqual(getExercise('pec-deck')?.name, '蝴蝶机夹胸', '库动作按 id 可取');
   assertEqual(getExercise('unknown'), null, '未知 id 应返回 null');
 });
 
 test('isExerciseId 类型守卫正确', () => {
-  assertEqual(isExerciseId('plank'), true, 'plank 是合法 id');
-  assertEqual(isExerciseId('deadlift'), true, 'deadlift 现为库内动作（暂不可用但仍注册）');
+  assertEqual(isExerciseId('benchpress'), true, 'benchpress 是合法 id');
+  assertEqual(isExerciseId('ab-wheel'), true, 'ab-wheel 是合法 id');
+  assertEqual(isExerciseId('plank'), false, '已移除的 plank 返回 false');
   assertEqual(isExerciseId('not-a-move'), false, '未注册 id 返回 false');
 });
 
@@ -873,9 +874,9 @@ test('所有规则的关节点组合都有效', () => {
   }
 });
 
-test('动作库覆盖全身部位', () => {
+test('动作库覆盖精简后的核心部位', () => {
   const parts = new Set(EXERCISE_LIST.map((e) => e.bodyPart));
-  for (const p of ['legs', 'glutes', 'chest', 'back', 'shoulders', 'arms', 'core', 'calves', 'forearms', 'cardio']) {
+  for (const p of ['legs', 'glutes', 'chest', 'back', 'shoulders', 'arms', 'core']) {
     assert(parts.has(p as never), `部位 ${p} 应有动作`);
   }
 });
@@ -885,7 +886,7 @@ test('新动作都有入场准备提示与周期要领', () => {
     const v = e.guidance?.source.video ?? '';
     return v.includes('20261119') || v.includes('20261126');
   });
-  assert(v2.length >= 80, `第二批动作应 >=80，实际 ${v2.length}`);
+  assert(v2.length === 21, `第二批动作应为 21，实际 ${v2.length}`);
   for (const e of v2.slice(0, 10)) {
     assert((e.guidance?.setupCues.length ?? 0) > 0, `${e.name} 应有器材/握距提示`);
     assert((e.guidance?.coachingCues.length ?? 0) >= 4, `${e.name} 应有周期要领`);
@@ -1552,13 +1553,10 @@ test('置顶动作的名称与用户预期一致', () => {
   }
 });
 
-test('杠铃深蹲指向真正的杠铃动作而非徒手深蹲', () => {
+test('杠铃深蹲指向真正的杠铃动作', () => {
   const bb = getExercise('barbell-squat');
-  const bodyweight = getExercise('squat');
   assertEqual(bb?.name, '杠铃深蹲', '置顶项名称应为杠铃深蹲');
-  assertEqual(bodyweight?.name, '深蹲', '徒手版应保持原名');
-  // 两者必须是不同动作，不能混为一谈
-  assertEqual(bb?.id !== bodyweight?.id, true, '杠铃与徒手深蹲应是两个动作');
+  assertEqual(getExercise('squat'), null, '徒手深蹲已从动作库移除');
 });
 
 /* ------------------------------------------------------------------ */
@@ -3637,7 +3635,7 @@ test('SwayMonitor.push：15fps 低帧率侧平举 3D 前后甩腰触发，走近
   assertEqual(bfHit!.message.includes('前后晃动'), true, `应提示前后晃动，实际 ${bfHit!.message}`);
 });
 
-test('AudioCuePlayer 预录高清语音包覆盖全部耸肩/摇晃核心纠错口令', () => {
+test('AudioCuePlayer 预录高清语音包覆盖全部核心纠错与动作要点且 WAV 文件均真实存在', () => {
   const player = new AudioCuePlayer();
   const requiredCues = [
     '耸肩借力了，把肩膀沉下去，远离耳朵',
@@ -3646,10 +3644,30 @@ test('AudioCuePlayer 预录高清语音包覆盖全部耸肩/摇晃核心纠错�
     '身体前后晃动借力了，收紧核心站稳',
     '身体歪了，站直，重心放正',
     '身体在晃动借力了，收紧核心稳住',
+    '没蹲到位，再往下坐，让大腿接近平行',
+    '膝盖内扣了，沿脚尖方向推开',
+    '没下到位，下放到下胸、大臂略低于水平',
+    '大臂摊太开，肩关节压力大，收到约 60°',
+    '没拉到上胸，手肘再往下往后收',
+    '左右手弯举幅度不对称，弱侧先做、强侧配合弱侧节奏',
+    '幅度不够，再走深一点',
+    '下放太快了，用两到三秒控制住',
+    '动作要领：发力时吐气，还原时吸气',
+    '动作要领：下放慢一点，两到三秒控制回位',
+    '动作要领：全程沉肩，不要耸肩。',
+    '动作要领：全程背部挺直，弯腰会让腰椎压力骤增。',
+    '动作要领：膝盖沿脚尖方向',
+    '动作要领：大臂夹紧身体，不要张开',
     '机位已就绪，开始训练',
+    '已暂停',
+    '继续加油',
   ];
+  const cuesDir = path.resolve(process.cwd(), 'public/audio/cues');
   for (const cue of requiredCues) {
     assertEqual(player.hasCue(cue), true, `语音包缺少口令：${cue}`);
+    const id = resolveCueId(cue)!;
+    const wavPath = path.join(cuesDir, `${id}.wav`);
+    assertEqual(fs.existsSync(wavPath), true, `预录音频文件缺失：${wavPath}`);
   }
 });
 

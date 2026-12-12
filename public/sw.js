@@ -27,7 +27,7 @@
  * 部署新版本时改这个常量即可。
  */
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const MODEL_CACHE = `model-${CACHE_VERSION}`;
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
@@ -49,9 +49,12 @@ function isModelAsset(url) {
   );
 }
 
-/** 判断是否是构建产物（带 hash，可长期缓存） */
+/** 判断是否是构建产物或预录语音包（可长期缓存） */
 function isHashedAsset(url) {
-  return /\/assets\/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?)$/.test(url.pathname);
+  return (
+    /\/assets\/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?)$/.test(url.pathname) ||
+    url.pathname.includes('/audio/cues/')
+  );
 }
 
 self.addEventListener('install', (event) => {

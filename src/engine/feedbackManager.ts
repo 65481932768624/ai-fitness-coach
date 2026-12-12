@@ -1,18 +1,31 @@
 /**
- * FeedbackManager —— 语音播报管理（Web Speech API）。
+ * FeedbackManager —— 语音播报管理（预录 Web Audio 语音优先 + Web Speech API 安全回退 + 提示音兜底）。
  *
  * 特性：
  * - 同文案 3s 内去重，避免「复读机」；
  * - error 优先级高于 warn，严重错误抢播；
- * - 可开关 / 调音量 / 调语速；
- * - 支持重播上一条。
- *
- * 使用浏览器原生 `window.speechSynthesis`，零额外依赖。
+ * - 优先走全局单例 Web Audio 预录中文教练语音（覆盖全部核心纠错与动作要点，手机/微信 100% 发声）；
+ * - 犯错提示自动配警示短音，动作要点配轻柔提示音，未命中预录语音时安全回退中文 TTS 并在静音环境兜底提示音；
+ * - 可开关 / 调音量 / 调语速；支持重播上一条。
  */
 
 import { FEEDBACK_MIN_INTERVAL_MS } from '../constants/config';
 import type { RuleViolation } from '../types/training';
-import { AudioCuePlayer, isWeChatBrowser, type ToneKind } from './audioCuePlayer';
+import {
+  AudioCuePlayer,
+  isMobileBrowser,
+  isWeChatBrowser,
+  pickChineseVoice,
+  type ToneKind,
+} from './audioCuePlayer';
+
+export type SpeechKind = 'fault' | 'coaching' | 'status';
+
+function kindToTone(kind: SpeechKind): ToneKind {
+  if (kind === 'coaching') return 'coaching';
+  if (kind === 'status') return 'ready';
+  return 'fault';
+}
 
 export class FeedbackManager {
   private minIntervalMs: number;
@@ -21,8 +34,11 @@ export class FeedbackManager {
   private volume: number;
   private rate: number;
   private lastText: string | null;
+  private lastKind: SpeechKind;
   private lang: string;
   private cuePlayer: AudioCuePlayer;
+  private ttsTimer: ReturnType<typeof setTimeout> | null = null;
+  private watchdogTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * @param minIntervalMs 同文案去重间隔（ms），默认 FEEDBACK_MIN_INTERVAL_MS
@@ -34,6 +50,7 @@ export class FeedbackManager {
     this.volume = 1;
     this.rate = 1.05;
     this.lastText = null;
+    this.lastKind = 'fault';
     this.lang = 'zh-CN';
     this.cuePlayer = new AudioCuePlayer();
   }
@@ -51,7 +68,12 @@ export class FeedbackManager {
     this.cuePlayer.unlock();
   }
 
-  /** 播放极短轻量音效（计次成功 / 错误提醒 / 机位就绪） */
+  /** 预加载当前动作相关语音包到内存 */
+  preloadForTexts(texts: string[]): void {
+    this.cuePlayer.preloadForTexts(texts);
+  }
+
+  /** 播放极短轻量音效（计次成功 / 错误提醒 / 要点轻提示 / 机位就绪） */
   playTone(kind: ToneKind): void {
     if (!this.enabled) {
       return;
@@ -81,7 +103,7 @@ export class FeedbackManager {
     });
 
     for (const v of sorted) {
-      if (this.speak(v.message, timestampMs)) {
+      if (this.speak(v.message, timestampMs, 'fault')) {
         return v.message;
       }
     }
@@ -92,9 +114,10 @@ export class FeedbackManager {
    * 直接播报一段文案（带去重）。
    * @param text 文案
    * @param timestampMs 时间戳（ms）
+   * @param kind 语义类型（fault / coaching / status），用于匹配提示音
    * @returns 是否实际播报
    */
-  speak(text: string, timestampMs: number): boolean {
+  speak(text: string, timestampMs: number, kind: SpeechKind = 'fault'): boolean {
     if (!text || !this.enabled || !FeedbackManager.isSupported()) {
       return false;
     }
@@ -104,41 +127,110 @@ export class FeedbackManager {
       return false;
     }
 
+    const toneKind = kindToTone(kind);
+
     try {
-      // 优先命中预录高清中文教练语音包（手机端零延迟、音质自然、无 TTS 兼容坑）
+      this.clearTimers();
+
+      // 1. 优先命中预录高清中文教练语音包（手机/微信零延迟、零 TTS 兼容坑）
       if (this.cuePlayer.playCue(text, this.volume, this.rate)) {
+        if (kind === 'fault') {
+          this.cuePlayer.playTone('fault', this.volume * 0.72);
+        } else if (kind === 'coaching') {
+          this.cuePlayer.playTone('coaching', this.volume * 0.65);
+        }
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           window.speechSynthesis.cancel();
         }
         this.lastSpokenAt.set(text, timestampMs);
         this.lastText = text;
+        this.lastKind = kind;
         this.pruneMap(timestampMs);
         return true;
       }
 
+      // 2. 无 speechSynthesis 环境（部分手机 WebView）：直接发出对应 Web Audio 提示音
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        // 无 speechSynthesis 环境（部分手机 WebView）至少发出警示短音
-        this.cuePlayer.playTone('fault', this.volume);
+        this.cuePlayer.playTone(toneKind, this.volume);
         this.lastSpokenAt.set(text, timestampMs);
         this.lastText = text;
+        this.lastKind = kind;
         this.pruneMap(timestampMs);
         return true;
       }
 
-      // 动态长文案回退 Web Speech API；微信 Android X5 下 TTS 常静默，同步补一记短提示音
-      if (isWeChatBrowser()) {
-        this.cuePlayer.playTone('fault', this.volume);
+      // 3. 动态长文案回退 Web Speech API：
+      //    手机/微信浏览器下 TTS 经常静默或被系统拦截，先补一记清晰对应提示音确保必响
+      const mobileFallbackPlayed = isWeChatBrowser() || isMobileBrowser();
+      if (mobileFallbackPlayed) {
+        this.cuePlayer.playTone(toneKind, this.volume);
       }
+
       this.cuePlayer.stop();
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      const wasBusy = Boolean(synth.speaking || synth.pending);
+      synth.cancel();
+      synth.resume?.();
+
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = this.lang;
       utterance.volume = this.volume;
       utterance.rate = this.rate;
-      window.speechSynthesis.speak(utterance);
+      const zhVoice = pickChineseVoice();
+      if (zhVoice) {
+        utterance.voice = zhVoice;
+      }
+
+      let ttsStarted = false;
+      let fallbackTriggered = mobileFallbackPlayed;
+      const triggerFallbackTone = () => {
+        if (!fallbackTriggered && this.enabled) {
+          fallbackTriggered = true;
+          this.cuePlayer.playTone(toneKind, this.volume);
+        }
+      };
+
+      utterance.onstart = () => {
+        ttsStarted = true;
+        if (this.watchdogTimer) {
+          clearTimeout(this.watchdogTimer);
+          this.watchdogTimer = null;
+        }
+      };
+      utterance.onerror = () => {
+        triggerFallbackTone();
+      };
+
+      const doSpeak = () => {
+        try {
+          synth.resume?.();
+          synth.speak(utterance);
+          if (!fallbackTriggered && typeof setTimeout === 'function') {
+            this.watchdogTimer = setTimeout(() => {
+              this.watchdogTimer = null;
+              if (!ttsStarted) {
+                triggerFallbackTone();
+              }
+            }, 450);
+          }
+        } catch {
+          triggerFallbackTone();
+        }
+      };
+
+      // 修复 Android Chrome / iOS Safari 同 tick cancel() 后立即 speak() 被静默吞掉的坑
+      if (isMobileBrowser() && wasBusy && typeof setTimeout === 'function') {
+        this.ttsTimer = setTimeout(() => {
+          this.ttsTimer = null;
+          doSpeak();
+        }, 35);
+      } else {
+        doSpeak();
+      }
 
       this.lastSpokenAt.set(text, timestampMs);
       this.lastText = text;
+      this.lastKind = kind;
       this.pruneMap(timestampMs);
       return true;
     } catch (error) {
@@ -148,9 +240,9 @@ export class FeedbackManager {
   }
 
   /** 强制播报（忽略去重，用于入场提示 / 重播） */
-  forceSpeak(text: string, timestampMs: number): boolean {
+  forceSpeak(text: string, timestampMs: number, kind: SpeechKind = 'status'): boolean {
     this.lastSpokenAt.delete(text);
-    return this.speak(text, timestampMs);
+    return this.speak(text, timestampMs, kind);
   }
 
   /**
@@ -161,7 +253,18 @@ export class FeedbackManager {
     if (!this.lastText) {
       return false;
     }
-    return this.forceSpeak(this.lastText, timestampMs);
+    return this.forceSpeak(this.lastText, timestampMs, this.lastKind);
+  }
+
+  private clearTimers(): void {
+    if (this.ttsTimer) {
+      clearTimeout(this.ttsTimer);
+      this.ttsTimer = null;
+    }
+    if (this.watchdogTimer) {
+      clearTimeout(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
   }
 
   /** 清空过期去重记录，避免 Map 无限增长 */
@@ -177,6 +280,7 @@ export class FeedbackManager {
   setEnabled(value: boolean): void {
     this.enabled = value;
     if (!value) {
+      this.clearTimers();
       this.cuePlayer.stop();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -201,8 +305,10 @@ export class FeedbackManager {
 
   /** 重置状态 */
   reset(): void {
+    this.clearTimers();
     this.lastSpokenAt.clear();
     this.lastText = null;
+    this.lastKind = 'fault';
     this.cuePlayer.stop();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STORAGE_SPEECH_KEY } from '../constants/config';
 import { FeedbackManager } from '../engine';
+import { AudioCuePlayer, isMobileBrowser, pickChineseVoice, unlockGlobalAudio } from '../engine/audioCuePlayer';
 import { readJSON, writeJSON } from '../utils/storage';
 
 export interface SpeechSettings {
@@ -88,12 +89,27 @@ export function useSpeech(): UseSpeechResult {
         return;
       }
       try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'zh-CN';
-        utterance.volume = settings.volume;
-        utterance.rate = settings.rate;
-        window.speechSynthesis.speak(utterance);
+        unlockGlobalAudio();
+        const player = new AudioCuePlayer();
+        if (player.playCue(text, settings.volume, settings.rate)) {
+          return;
+        }
+        if (isMobileBrowser() || !('speechSynthesis' in window)) {
+          player.playTone('ready', settings.volume);
+        }
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.resume?.();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = 'zh-CN';
+          utterance.volume = settings.volume;
+          utterance.rate = settings.rate;
+          const zhVoice = pickChineseVoice();
+          if (zhVoice) {
+            utterance.voice = zhVoice;
+          }
+          window.speechSynthesis.speak(utterance);
+        }
       } catch (err) {
         console.warn('[useSpeech] 预览失败', err);
       }

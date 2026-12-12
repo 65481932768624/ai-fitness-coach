@@ -92,21 +92,31 @@ export function LiveTrainingPage(): JSX.Element {
     return onAudioUnlockChange((unlocked) => setAudioUnlocked(unlocked));
   }, []);
 
-  // 手机端训练常亮锁屏保护 + 首次触屏自动解锁预录语音上下文
+  // 手机端训练常亮锁屏保护 + 摄像头启动后/触屏时持续恢复 Web Audio 上下文
   useEffect(() => {
     if (!engine.isRunning) {
       return;
     }
     const releaseWakeLock = acquireScreenWakeLock();
-    const onFirstPointer = () => {
-      engine.engineRef.current?.unlockAudio();
+    const onPointer = () => {
+      if (!isGlobalAudioUnlocked()) {
+        engine.engineRef.current?.unlockAudio();
+      }
     };
-    window.addEventListener('pointerdown', onFirstPointer, { once: true, passive: true });
+    window.addEventListener('pointerdown', onPointer, { passive: true });
     return () => {
       releaseWakeLock();
-      window.removeEventListener('pointerdown', onFirstPointer);
+      window.removeEventListener('pointerdown', onPointer);
     };
   }, [engine.isRunning, engine.engineRef]);
+
+  // 摄像头就绪后重新检查音频上下文（iOS/Android 打开摄像头流可能短暂打断 AudioContext）
+  useEffect(() => {
+    if (camera.ready) {
+      unlockGlobalAudio();
+      setAudioUnlocked(isGlobalAudioUnlocked());
+    }
+  }, [camera.ready]);
 
   // 开练前 3 秒取景框自动就绪计时（连续 1.2s 达标自动放行并播报）
   useEffect(() => {

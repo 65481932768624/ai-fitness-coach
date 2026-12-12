@@ -10,9 +10,11 @@
  *    数据报告白卡、深色收尾卡。
  */
 
+import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronRight, Play, ScanLine, ShieldCheck, Volume2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ExerciseCard } from '../components/ExerciseCard';
+import { ExerciseSearchBar } from '../components/ExerciseSearchBar';
 import { Layout } from '../components/Layout';
 import { media } from '../constants/config';
 import { EXERCISE_LIST } from '../exercises';
@@ -48,7 +50,9 @@ const STATS = [
 
 export function HomePage(): JSX.Element {
   const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState('');
   const latest = trainingStore.getLatestSession();
+  const featuredExercises = EXERCISE_LIST.slice(0, 6);
 
   const handleSelect = (exercise: ExerciseConfig): void => {
     if (exercise.supported) {
@@ -180,24 +184,35 @@ export function HomePage(): JSX.Element {
       </section>
 
       {/* ---------------- 现在能练什么 ---------------- */}
-      <section className="mt-20 sm:mt-24">
-        <div className="flex items-end justify-between gap-4">
+      <section className="mt-16 sm:mt-20">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="eyebrow">动作库</p>
-            <h2 className="display mt-4 text-[26px] leading-tight sm:text-[34px]">现在能练什么</h2>
+            <h2 className="display mt-3 text-[26px] leading-tight sm:text-[32px]">现在能练什么</h2>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/exercises')}
-            className="group hidden items-center gap-1 text-[12.5px] text-ink-500 transition-colors hover:text-ink-900 sm:inline-flex"
-          >
-            全部动作
-            <ChevronRight size={14} className="transition-transform group-hover:translate-x-0.5" />
-          </button>
+
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+            <ExerciseSearchBar
+              exercises={EXERCISE_LIST}
+              query={searchQuery}
+              onQueryChange={setSearchQuery}
+              onSelect={handleSelect}
+              placeholder="快速搜索动作…"
+              className="w-full sm:w-[270px]"
+            />
+            <button
+              type="button"
+              onClick={() => navigate('/exercises')}
+              className="group hidden shrink-0 items-center gap-1 text-[12.5px] text-ink-500 transition-colors hover:text-ink-900 sm:inline-flex"
+            >
+              全部 {EXERCISE_LIST.length} 个动作
+              <ChevronRight size={14} className="transition-transform group-hover:translate-x-0.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="mt-7 grid gap-4 sm:grid-cols-3">
-          {EXERCISE_LIST.map((ex) => (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredExercises.map((ex) => (
             <ExerciseCard key={ex.id} exercise={ex} onSelect={handleSelect} />
           ))}
         </div>
@@ -207,7 +222,7 @@ export function HomePage(): JSX.Element {
           onClick={() => navigate('/exercises')}
           className="btn-ghost mt-5 w-full sm:hidden"
         >
-          查看全部动作
+          查看全部 {EXERCISE_LIST.length} 个动作
           <ChevronRight size={15} />
         </button>
       </section>

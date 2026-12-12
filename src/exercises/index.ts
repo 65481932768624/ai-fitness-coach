@@ -13,11 +13,7 @@
 
 import type { ExerciseConfig, ExerciseId } from '../types/exercise';
 import type { LibraryEntry } from './library-types';
-import { plankConfig } from './plank';
-import { pulldownConfig } from './pulldown';
 import { benchPressConfig } from './benchpress';
-import { pushupConfig } from './pushup';
-import { squatConfig } from './squat';
 import { LIBRARY } from './library.generated';
 import { LIBRARY2 } from './library2.generated';
 import { withInferredPhases } from '../utils/phaseInference';
@@ -26,10 +22,6 @@ export type { LibraryEntry } from './library-types';
 
 /** 动作注册表：id → 配置（手写旗舰动作优先） */
 export const EXERCISE_REGISTRY: Record<ExerciseId, ExerciseConfig> = {
-  squat: squatConfig,
-  pushup: pushupConfig,
-  plank: plankConfig,
-  pulldown: pulldownConfig,
   /*
    * 卧推是手写旗舰动作，不走 buildExercise，
    * 但同样要套精调覆盖层（真人视频实测的规则与文案）。

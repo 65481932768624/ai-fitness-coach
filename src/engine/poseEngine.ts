@@ -320,13 +320,24 @@ export class PoseEngine {
     this.startedAtIso = new Date().toISOString();
     this.status = 'running';
 
-    // 入场先讲最重要的准备信息，之后定期轮换动作要领
+    // 入场先预解码本动作相关语音包，再讲准备信息并启动周期性动作要领
     if (this.config) {
+      const preloadTexts: string[] = [];
+      for (const r of this.config.rules) {
+        if (r.messageLow) preloadTexts.push(r.messageLow);
+        if (r.messageHigh) preloadTexts.push(r.messageHigh);
+        if (r.tempo?.message) preloadTexts.push(r.tempo.message);
+      }
+      for (const c of this.config.guidance?.coachingCues ?? []) {
+        preloadTexts.push(`动作要领：${c}`);
+      }
+      this.feedback.preloadForTexts(preloadTexts);
+
       const setup = this.config.guidance?.setupCues[0];
       const intro = this.config.mode === 'hold'
         ? `${this.config.name}开始，坚持住`
         : `开始${this.config.name}`;
-      this.feedback.forceSpeak(setup ? `${intro}。${setup}` : intro, this.startedAtMs);
+      this.feedback.forceSpeak(setup ? `${intro}。${setup}` : intro, this.startedAtMs, 'status');
       this.coaching.start(this.startedAtMs);
     }
 
@@ -344,7 +355,7 @@ export class PoseEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
     }
-    this.feedback.speak('已暂停', performance.now());
+    this.feedback.speak('已暂停', performance.now(), 'status');
     this.coaching.pause();
   }
 
@@ -359,7 +370,7 @@ export class PoseEngine {
       this.pausedTotalMs += performance.now() - this.pausedAtMs;
       this.pausedAtMs = 0;
     }
-    this.feedback.speak('继续加油', performance.now());
+    this.feedback.speak('继续加油', performance.now(), 'status');
     this.coaching.resume(performance.now());
     this.loop();
   }
@@ -420,7 +431,7 @@ export class PoseEngine {
     const now = performance.now();
     this.feedback.playTone('ready');
     triggerHaptic('ready');
-    this.feedback.forceSpeak('机位已就绪，开始训练', now);
+    this.feedback.forceSpeak('机位已就绪，开始训练', now, 'status');
   }
 
   /** 重播上一条提示 */
@@ -981,7 +992,7 @@ export class PoseEngine {
 
   /** 播报并保持屏幕显示 2.8 秒（供周期质量、DTW、VLM 共用） */
   private speakAndStick(text: string, now: number): void {
-    this.feedback.speak(text, now);
+    this.feedback.speak(text, now, 'fault');
     this.stickyFeedbackText = text;
     this.stickyFeedbackUntilMs = now + 2800;
   }
@@ -996,7 +1007,7 @@ export class PoseEngine {
     if (!tick) {
       return null;
     }
-    return this.feedback.speak(tick.text, now) ? tick.text : null;
+    return this.feedback.speak(tick.text, now, 'coaching') ? tick.text : null;
   }
 
   /** 计算 hold 模式达标率 */
