@@ -39,5 +39,11 @@ export default defineConfig({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      output: {
+        // 合并极碎的图标/工具微包，避免手机端切页触发十几个多余 HTTP 请求
+        experimentalMinChunkSize: 20000,
+      },
+    },
   },
 });

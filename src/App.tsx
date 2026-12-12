@@ -1,33 +1,23 @@
 /**
- * App —— 路由表（全部按需加载）。
+ * App —— 路由表。
  *
- * ============ 为什么要全量分包 ============
+ * 核心高频页面（首页、动作库、搜索页、训练页、结果页、训练计划）全部同步打入主包：
+ * 精简为 37 个动作后主包极轻，一次加载后所有核心页面切换 0ms 瞬开、零「加载中…」等待、
+ * 零多余 HTTP 往返（彻底解决手机端/弱网切换页面卡顿，也不再被后台 17MB WASM 预热阻塞）。
  *
- * 之前只有问答页是 lazy 的，其余 7 个页面全部打进首屏 bundle。
- * 首屏 bundle 674 KB（gzip 204 KB），其中：
- *
- * - LiveTrainingPage 带着 MediaPipe 调用、画布渲染、规则引擎
- * - ActionSelectPage 带着 155 个动作的完整配置
- * - PlanBuilderPage 带着计划生成逻辑
- *
- * 但用户打开首页时**一个都用不到**。首屏只需要 HomePage。
- *
- * 分包后：
- * - 首屏只加载 Home + 路由框架，预计降到 200 KB 以内
- * - 点「开始训练」才加载 MediaPipe 那套
- * - 移动端弱网下首屏快 3 倍以上
- *
- * ============ 为什么 HomePage 也分包 ============
- *
- * 虽然它是首屏页，但分包后主 bundle 只剩路由框架，
- * HomePage 作为独立 chunk 可以并行加载，总时间更短，
- * 而且缓存粒度更细（改 Home 不会让整个 bundle 失效）。
+ * 仅大体积次级资料页（教练问答 286KB 知识库、禁忌查询、自建计划）保持按需加载。
  */
 
-import { Navigate, Route, Routes } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { ActionSelectPage } from './pages/ActionSelectPage';
+import { HomePage } from './pages/HomePage';
+import { LiveTrainingPage } from './pages/LiveTrainingPage';
+import { PlanPage } from './pages/PlanPage';
+import { ResultPage } from './pages/ResultPage';
+import { SearchPage } from './pages/SearchPage';
 
-/** 统一的加载占位 */
+/** 次级懒加载页面的统一占位 */
 function PageFallback(): JSX.Element {
   return (
     <div className="flex min-h-[60vh] items-center justify-center">
@@ -39,29 +29,11 @@ function PageFallback(): JSX.Element {
   );
 }
 
-const HomePage = lazy(() =>
-  import('./pages/HomePage').then((m) => ({ default: m.HomePage })),
-);
-const ActionSelectPage = lazy(() =>
-  import('./pages/ActionSelectPage').then((m) => ({ default: m.ActionSelectPage })),
-);
-const SearchPage = lazy(() =>
-  import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })),
-);
-const LiveTrainingPage = lazy(() =>
-  import('./pages/LiveTrainingPage').then((m) => ({ default: m.LiveTrainingPage })),
-);
-const ResultPage = lazy(() =>
-  import('./pages/ResultPage').then((m) => ({ default: m.ResultPage })),
-);
 const ContraindicationPage = lazy(() =>
   import('./pages/ContraindicationPage').then((m) => ({ default: m.ContraindicationPage })),
 );
 const CoachChatPage = lazy(() =>
   import('./pages/CoachChatPage').then((m) => ({ default: m.CoachChatPage })),
-);
-const PlanPage = lazy(() =>
-  import('./pages/PlanPage').then((m) => ({ default: m.PlanPage })),
 );
 const PlanBuilderPage = lazy(() =>
   import('./pages/PlanBuilderPage').then((m) => ({ default: m.PlanBuilderPage })),
@@ -76,9 +48,9 @@ export function App(): JSX.Element {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/training/:exerciseId" element={<LiveTrainingPage />} />
         <Route path="/result" element={<ResultPage />} />
+        <Route path="/plans" element={<PlanPage />} />
         <Route path="/contraindications" element={<ContraindicationPage />} />
         <Route path="/coach" element={<CoachChatPage />} />
-        <Route path="/plans" element={<PlanPage />} />
         <Route path="/plan-builder" element={<PlanBuilderPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
