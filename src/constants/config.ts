@@ -64,12 +64,21 @@ export const CDN_MODEL_PATH =
 export const CDN_FULL_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-/** MediaPipe WASM 文件根目录（优先本地自托管，支持 SW cache-first 秒开；失败时再回退 CDN） */
-export const MEDIAPIPE_WASM_ROOT = `${BASE_URL}mediapipe`;
+/** MediaPipe WASM 默认目录（Brotli 压缩 2.0MB，支持原生流式编译与 GPU 加速） */
+export const MEDIAPIPE_WASM_ROOT =
+  'https://testingcf.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 
-/** MediaPipe WASM 远程 CDN 兜底目录 */
-export const MEDIAPIPE_WASM_CDN_FALLBACK =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+/** MediaPipe WASM 备用镜像列表（按优先级自动回退，含同源兜底） */
+export const MEDIAPIPE_WASM_MIRRORS = [
+  'https://testingcf.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+  'https://gcore.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
+  `${BASE_URL}mediapipe`,
+] as const;
+
+/** 国内高速镜像的轻量姿态模型（Brotli 压缩 4.9MB） */
+export const MIRROR_MODEL_PATH =
+  'https://testingcf.jsdelivr.net/gh/65481932768624/ai-fitness-coach@main/public/models/pose_landmarker_lite.task';
 
 /** localStorage key 前缀 */
 export const STORAGE_PREFIX = 'fitness_coach.';

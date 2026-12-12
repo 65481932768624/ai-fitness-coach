@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CDN_FULL_MODEL_PATH,
   LOCAL_MODEL_PATH,
+  MIRROR_MODEL_PATH,
   STORAGE_MODEL_TIER_KEY,
   UI_UPDATE_INTERVAL_MS,
 } from '../constants/config';
@@ -124,28 +125,17 @@ export function usePoseEngine(
       });
 
       const tier = loadModelTier();
-      // LOCAL_MODEL_PATH 内部已内置 5 节点 Brotli 竞速 + 本地兜底，不再请求不存在的 LOCAL_FULL_MODEL_PATH 造成 404 浪费
+      // 优先使用 SW 永久缓存的本地轻量模型（5.6MB），若超时则自动切换 Brotli 高速镜像，不再请求不存在的 full 模型
       const candidates =
         tier === 'full'
-          ? [CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH]
-          : [LOCAL_MODEL_PATH];
+          ? [CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH, MIRROR_MODEL_PATH]
+          : [LOCAL_MODEL_PATH, MIRROR_MODEL_PATH];
 
       setError(null);
       let initialized = false;
       for (const path of candidates) {
         try {
-          // 远程 CDN 限制 4 秒超时，防止国内环境下等待 30 秒才报错
-          const isRemote = path.startsWith('http');
-          if (isRemote) {
-            await Promise.race([
-              engine.init(video, canvas, config, path),
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error('CDN model timeout')), 4000),
-              ),
-            ]);
-          } else {
-            await engine.init(video, canvas, config, path);
-          }
+          await engine.init(video, canvas, config, path);
           initialized = true;
           break;
         } catch (err) {

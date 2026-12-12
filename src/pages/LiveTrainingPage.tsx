@@ -28,8 +28,6 @@ import {
   onAudioUnlockChange,
   unlockGlobalAudio,
 } from '../engine/audioCuePlayer';
-import { getPoseLoadProgress, onPoseLoadProgress, type PoseLoadProgress } from '../engine/poseDetector';
-import { startPoseWarmupNow } from '../utils/poseWarmup';
 import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
 import { makeSessionId, storage } from '../services/storage';
 import { useSpeech } from '../hooks/useSpeech';
@@ -86,11 +84,7 @@ export function LiveTrainingPage(): JSX.Element {
   const [stickyAlert, setStickyAlert] = useState<{ label: string; message: string } | null>(null);
   const stickyAlertTimerRef = useRef<number | null>(null);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isGlobalAudioUnlocked());
-  const [poseProgress, setPoseProgress] = useState<PoseLoadProgress>(() => getPoseLoadProgress());
   const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
-
-  // 订阅姿态识别模型实时下载/初始化进度
-  useEffect(() => onPoseLoadProgress((p) => setPoseProgress(p)), []);
 
   // 订阅全局 Web Audio 解锁状态（微信/iOS 需手势解锁后才会发声）
   useEffect(() => {
@@ -253,9 +247,8 @@ export function LiveTrainingPage(): JSX.Element {
     engine.engineRef.current?.setSpeechVolume(speech.settings.volume);
   }, [engine.engineRef, speech.settings.enabled, speech.settings.volume, engine.isRunning]);
 
-  // 挂载即并行启动摄像头授权 + 姿态识别模型预热（不再干等摄像头就绪后再开始加载模型）
+  // 自动请求摄像头（先让视频流流畅启动，不与 WASM 编译争抢主线程与 GPU）
   useEffect(() => {
-    startPoseWarmupNow();
     void camera.start();
     // 仅在挂载时请求一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -412,7 +405,7 @@ export function LiveTrainingPage(): JSX.Element {
   } else if (!engine.isReady && engineStarting) {
     bannerVisible = true;
     bannerKind = 'loading';
-    bannerMessage = poseProgress.stage || '正在加载姿态识别模型…';
+    bannerMessage = '正在加载姿态识别模型…';
   } else if (engine.error) {
     bannerVisible = true;
     bannerKind = 'error';

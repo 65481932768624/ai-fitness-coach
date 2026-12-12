@@ -10,7 +10,6 @@
  *    数据报告白卡、深色收尾卡。
  */
 
-import { useEffect } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronRight, Play, ScanLine, ShieldCheck, Volume2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ExerciseCard } from '../components/ExerciseCard';
@@ -21,7 +20,6 @@ import { EXERCISE_LIST } from '../exercises';
 import { trainingStore } from '../store/trainingStore';
 import type { ExerciseConfig } from '../types/exercise';
 import { formatDateTime, formatDuration, formatPercent } from '../utils/format';
-import { scheduleIdlePoseWarmup } from '../utils/poseWarmup';
 
 const CAPABILITIES = [
   {
@@ -53,10 +51,6 @@ export function HomePage(): JSX.Element {
   const navigate = useNavigate();
   const latest = trainingStore.getLatestSession();
   const featuredExercises = EXERCISE_LIST.slice(0, 6);
-
-  useEffect(() => {
-    scheduleIdlePoseWarmup();
-  }, []);
 
   const handleSelect = (exercise: ExerciseConfig): void => {
     if (exercise.supported) {
