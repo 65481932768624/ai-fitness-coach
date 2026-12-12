@@ -3668,6 +3668,169 @@ test('AudioCuePlayer 精准覆盖全部犯错纠错语音、WAV 文件真实存�
   assertEqual(player.hasCue('动作要领：全程沉肩，不要耸肩。'), false, '动作要领不应触发提示音');
 });
 
+test('哑铃弯举双侧检测：右手大臂歪斜/单独弯举右手/正面大臂前甩均应精准报错', () => {
+  setVideoAspectRatio(1);
+  const ex = getExercise('db-curl')!;
+  const gate = new ConfidenceGate();
+  const re = new RuleEngine(ex, gate, 'auto');
+  const rc = new RepCounter(ex.repCounter!, gate, 'auto');
+
+  const makeBilateralCurl = (opts: {
+    leftElbowDeg: number;
+    rightElbowDeg: number;
+    leftUpperTiltDeg?: number;
+    rightUpperTiltDeg?: number;
+  }): Landmark[] => {
+    const pts = blankPose();
+    pts[LM.LEFT_SHOULDER] = { x: 0.38, y: 0.32, z: 0, visibility: 1 };
+    pts[LM.RIGHT_SHOULDER] = { x: 0.62, y: 0.32, z: 0, visibility: 1 };
+    pts[LM.LEFT_HIP] = { x: 0.42, y: 0.62, z: 0, visibility: 1 };
+    pts[LM.RIGHT_HIP] = { x: 0.58, y: 0.62, z: 0, visibility: 1 };
+    pts[LM.LEFT_KNEE] = { x: 0.42, y: 0.85, z: 0, visibility: 1 };
+    pts[LM.RIGHT_KNEE] = { x: 0.58, y: 0.85, z: 0, visibility: 1 };
+    pts[LM.LEFT_ANKLE] = { x: 0.42, y: 0.96, z: 0, visibility: 1 };
+    pts[LM.RIGHT_ANKLE] = { x: 0.58, y: 0.96, z: 0, visibility: 1 };
+
+    const placeArm = (
+      shIdx: number,
+      elIdx: number,
+      wrIdx: number,
+      upperTiltDeg: number,
+      elbowDeg: number,
+      outSign: number,
+    ) => {
+      const sh = pts[shIdx];
+      const len = 0.16;
+      const uRad = (upperTiltDeg * Math.PI) / 180;
+      const exPos = sh.x + outSign * Math.sin(uRad) * len;
+      const eyPos = sh.y + Math.cos(uRad) * len;
+      pts[elIdx] = { x: exPos, y: eyPos, z: 0, visibility: 1 };
+      // 上臂向量 (elbow -> shoulder) 的角度
+      const upAng = Math.atan2(sh.y - eyPos, sh.x - exPos);
+      const wrAng = upAng + outSign * ((elbowDeg * Math.PI) / 180);
+      pts[wrIdx] = {
+        x: exPos + Math.cos(wrAng) * len,
+        y: eyPos + Math.sin(wrAng) * len,
+        z: 0,
+        visibility: 1,
+      };
+    };
+
+    placeArm(LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, opts.leftUpperTiltDeg ?? 4, opts.leftElbowDeg, -1);
+    placeArm(LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, opts.rightUpperTiltDeg ?? 4, opts.rightElbowDeg, 1);
+    return pts;
+  };
+
+  // 1) 双手都在弯举，左手大臂标准，仅右手大臂歪斜 48° → 必须触发 elbow-drift 且高亮右臂 [12,14,14]
+  const rightDriftBoth = makeBilateralCurl({
+    leftElbowDeg: 85,
+    rightElbowDeg: 85,
+    leftUpperTiltDeg: 5,
+    rightUpperTiltDeg: 48,
+  });
+  const st1 = rc.update(rightDriftBoth, 100);
+  const v1 = re.evaluate(rightDriftBoth, st1.phase, 100);
+  const drift1 = v1.find((v) => v.ruleId === 'elbow-drift');
+  assertEqual(drift1 !== undefined, true, '双手弯举时仅右手大臂歪斜应报 elbow-drift');
+  assertEqual(drift1?.triple?.slice(0, 2).join(','), '12,14', '应高亮右侧大臂关键点 (12,14)');
+
+  // 2) 左手完全垂在身侧不动（170°），仅右手单独弯举且右大臂歪斜 48° → RepCounter 应进入 moving/bottom 且 RuleEngine 报错
+  rc.reset();
+  const rightOnlyDrift = makeBilateralCurl({
+    leftElbowDeg: 170,
+    rightElbowDeg: 95,
+    leftUpperTiltDeg: 3,
+    rightUpperTiltDeg: 48,
+  });
+  const st2 = rc.update(rightOnlyDrift, 200);
+  assertEqual(st2.phase !== 'top', true, `仅右手弯举时阶段不应卡在 top，实际 ${st2.phase}`);
+  const v2 = re.evaluate(rightOnlyDrift, st2.phase, 200);
+  assertEqual(v2.some((v) => v.ruleId === 'elbow-drift'), true, '仅右手弯举且右大臂歪斜必须报错');
+
+  // 3) 正面视角下右大臂朝镜头前甩 45°（2D 投影几乎垂直，仅 3D z 前移）→ 应由 3D 竖直夹角检出
+  const frontPose = makeBilateralCurl({
+    leftElbowDeg: 85,
+    rightElbowDeg: 85,
+    leftUpperTiltDeg: 4,
+    rightUpperTiltDeg: 4,
+  });
+  const wFront = makeWorldHuman();
+  // 右肘向前大幅甩出（dz=-0.22, dy=0.20 → 约 48°）
+  wFront[LM.RIGHT_ELBOW] = { x: 0.2, y: -0.3, z: -0.22, visibility: 1 };
+  const v3 = re.evaluate(frontPose, 'moving', 300, wFront);
+  assertEqual(v3.some((v) => v.ruleId === 'elbow-drift'), true, '正面视角右大臂往前甩应由 3D 角度检出');
+
+  // 4) 双手大臂都标准直立时 0 误报
+  const vClean = re.evaluate(frontPose, 'moving', 400, makeWorldHuman());
+  assertEqual(vClean.some((v) => v.ruleId === 'elbow-drift'), false, '双手大臂均夹紧时不应误报');
+});
+
+test('SwayMonitor.push：手机竖屏半身取景下真实前后摇晃与持续后仰均能精准检出', () => {
+  const makePortraitCurl = (tiltZDeg: number): { lms: Landmark[]; wlms: Landmark[] } => {
+    const lms = blankPose();
+    // 模拟手机竖屏「上半身入镜」：髋部在底部 y=0.92，躯干 2D 占比 0.54（原 hipsInFrame<=0.88/0.48 会静默跳过）
+    lms[LM.LEFT_SHOULDER] = { x: 0.34, y: 0.38, z: 0, visibility: 1 };
+    lms[LM.RIGHT_SHOULDER] = { x: 0.66, y: 0.38, z: 0, visibility: 1 };
+    lms[LM.LEFT_HIP] = { x: 0.38, y: 0.92, z: 0, visibility: 1 };
+    lms[LM.RIGHT_HIP] = { x: 0.62, y: 0.92, z: 0, visibility: 1 };
+    // 膝盖在画面外
+    lms[LM.LEFT_KNEE] = { x: 0.4, y: 1.15, z: 0, visibility: 0.2 };
+    lms[LM.RIGHT_KNEE] = { x: 0.6, y: 1.15, z: 0, visibility: 0.2 };
+
+    const wlms = makeWorldHuman();
+    const shZ = Math.tan((tiltZDeg * Math.PI) / 180) * 0.5;
+    wlms[LM.LEFT_SHOULDER] = { x: -0.18, y: -0.5, z: shZ, visibility: 1 };
+    wlms[LM.RIGHT_SHOULDER] = { x: 0.18, y: -0.5, z: shZ, visibility: 1 };
+    return { lms, wlms };
+  };
+
+  // 场景 A：真实频率（约 1Hz，±10°）前后摇晃借力
+  const mOsc = new SwayMonitor({ repeatCooldownMs: 2400 });
+  let t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    const { lms, wlms } = makePortraitCurl(0);
+    mOsc.push(lms, { exerciseId: 'db-curl', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+  }
+  let oscHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 45; i += 1) {
+    const deg = Math.sin((i * 2 * Math.PI) / 30) * 10; // 1Hz, ±10° 温和前后摇晃
+    const { lms, wlms } = makePortraitCurl(deg);
+    const v = mOsc.push(lms, { exerciseId: 'db-curl', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+    if (v) oscHit = v;
+  }
+  assertEqual(oscHit !== null, true, '1Hz ±10° 弯举前后摇晃应被检出');
+  assertEqual(oscHit!.message.includes('前后晃动'), true, `应提示前后晃动，实际 ${oscHit!.message}`);
+
+  // 场景 B：弯举发力时身体持续后仰 15°（无高速往复也应报错）
+  const mLean = new SwayMonitor({ repeatCooldownMs: 2400 });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    const { lms, wlms } = makePortraitCurl(0);
+    mLean.push(lms, { exerciseId: 'db-curl', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+  }
+  let leanHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 12; i += 1) {
+    const { lms, wlms } = makePortraitCurl(15);
+    const v = mLean.push(lms, { exerciseId: 'db-curl', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+    if (v) leanHit = v;
+  }
+  assertEqual(leanHit !== null, true, '弯举身体后仰 15° 应触发前后晃动/借力报警');
+  assertEqual(leanHit!.message.includes('前后晃动'), true, `应提示前后晃动，实际 ${leanHit!.message}`);
+
+  // 场景 C：标准直立小幅呼吸起伏（±3°）不应误报
+  const mClean = new SwayMonitor({ repeatCooldownMs: 2400 });
+  t = 0;
+  let falseHits = 0;
+  for (let i = 0; i < 80; i += 1) {
+    const deg = Math.sin((i * 2 * Math.PI) / 40) * 3;
+    const { lms, wlms } = makePortraitCurl(deg);
+    if (mClean.push(lms, { exerciseId: 'db-curl', worldLandmarks: wlms, timestampMs: (t += 33.3) })) {
+      falseHits += 1;
+    }
+  }
+  assertEqual(falseHits, 0, `直立弯举正常微幅起伏不应误报，实际 ${falseHits} 次`);
+});
+
 /* ------------------------------------------------------------------ */
 /* 输出结果                                                            */
 /* ------------------------------------------------------------------ */

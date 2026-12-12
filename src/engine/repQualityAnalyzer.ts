@@ -100,26 +100,41 @@ export class RepQualityAnalyzer {
     const aspect = getVideoAspectRatio();
     const view = detectCameraView(landmarks, aspect);
 
-    const primaryTriple =
+    const baseTriple =
       exerciseId === 'barbell-squat'
-        ? tripleForSide(TRIPLES.LEFT_KNEE, side)
+        ? TRIPLES.LEFT_KNEE
         : exerciseId === 'db-lateral-raise'
-          ? tripleForSide(TRIPLES.LEFT_ARM_TORSO, side)
-          : tripleForSide(TRIPLES.LEFT_ELBOW, side);
+          ? TRIPLES.LEFT_ARM_TORSO
+          : TRIPLES.LEFT_ELBOW;
+    const primaryTriple = tripleForSide(baseTriple, side);
+    const otherSide = side === 'left' ? 'right' : 'left';
+    const otherTriple = tripleForSide(baseTriple, otherSide);
+    const primaryValid = this.gate.isTripleValid(landmarks, primaryTriple);
+    const otherValid =
+      view !== 'side' &&
+      this.gate.isTripleValid(landmarks, otherTriple) &&
+      isAnalyzerTripleNonDegenerate(landmarks, otherTriple, aspect);
 
-    if (!this.gate.isTripleValid(landmarks, primaryTriple)) {
+    if (!primaryValid && !otherValid) {
       return null;
     }
 
-    const rawAngle = calcJointAngle(landmarks, primaryTriple);
+    const isIncreasing = exerciseId === 'db-lateral-raise';
+    let rawAngle: number;
+    if (primaryValid && otherValid) {
+      const a1 = calcJointAngle(landmarks, primaryTriple);
+      const a2 = calcJointAngle(landmarks, otherTriple);
+      // 取更活跃（发力幅度更大）的一侧驱动周期，保证仅练右手或交替弯举也能完整追踪
+      rawAngle = isIncreasing ? Math.max(a1, a2) : Math.min(a1, a2);
+    } else {
+      rawAngle = calcJointAngle(landmarks, primaryValid ? primaryTriple : otherTriple);
+    }
     this.state.angleBuf.push(rawAngle);
     if (this.state.angleBuf.length > 3) {
       this.state.angleBuf.shift();
     }
     const angle =
       this.state.angleBuf.reduce((s, v) => s + v, 0) / this.state.angleBuf.length;
-
-    const isIncreasing = exerciseId === 'db-lateral-raise';
     const startEnterThreshold =
       exerciseId === 'barbell-squat'
         ? 146
@@ -179,6 +194,19 @@ export class RepQualityAnalyzer {
       if (this.gate.isTripleValid(landmarks, armPair)) {
         const armAng = calcVerticalAngle(landmarks[armPair.a], landmarks[armPair.b]);
         if (armAng > this.state.maxUpperArm) this.state.maxUpperArm = armAng;
+      }
+      if (view !== 'side') {
+        const otherArmPair = tripleForSide(PAIRS.LEFT_UPPER_ARM, otherSide);
+        if (
+          this.gate.isTripleValid(landmarks, otherArmPair) &&
+          isAnalyzerPairNonDegenerate(landmarks, otherArmPair, aspect)
+        ) {
+          const otherArmAng = calcVerticalAngle(
+            landmarks[otherArmPair.a],
+            landmarks[otherArmPair.b],
+          );
+          if (otherArmAng > this.state.maxUpperArm) this.state.maxUpperArm = otherArmAng;
+        }
       }
     }
 
@@ -385,4 +413,30 @@ export class RepQualityAnalyzer {
       issues: issues.slice(0, 2),
     };
   }
+}
+
+function isAnalyzerPairNonDegenerate(
+  landmarks: Landmark[],
+  pair: { a: number; b: number },
+  aspect: number,
+): boolean {
+  const pa = landmarks[pair.a];
+  const pb = landmarks[pair.b];
+  if (!pa || !pb) return false;
+  return Math.hypot((pb.x - pa.x) * aspect, pb.y - pa.y) >= 0.02;
+}
+
+function isAnalyzerTripleNonDegenerate(
+  landmarks: Landmark[],
+  triple: { a: number; b: number; c: number },
+  aspect: number,
+): boolean {
+  const pa = landmarks[triple.a];
+  const pb = landmarks[triple.b];
+  const pc = landmarks[triple.c];
+  if (!pa || !pb || !pc) return false;
+  return (
+    Math.hypot((pb.x - pa.x) * aspect, pb.y - pa.y) >= 0.02 &&
+    Math.hypot((pc.x - pb.x) * aspect, pc.y - pb.y) >= 0.02
+  );
 }

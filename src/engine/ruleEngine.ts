@@ -10,8 +10,16 @@
  * 引擎不硬编码任何动作参数，全部来自配置。
  */
 
-import { calcHorizontalDistance, calcJointAngle, calcJointAngle3D, calcVerticalAngle, calcVerticalDistance, getVideoAspectRatio } from './angleCalculator';
-import { calcKneeValgusRatio2D, detectCameraView } from './pose3d';
+import {
+  calcHorizontalDistance,
+  calcJointAngle,
+  calcJointAngle3D,
+  calcVerticalAngle,
+  calcVerticalAngle3D,
+  calcVerticalDistance,
+  getVideoAspectRatio,
+} from './angleCalculator';
+import { calcKneeValgusRatio2D, detectCameraView, type CameraViewAngle } from './pose3d';
 import { SideSelector, tripleForSide, type ResolvedSide } from '../utils/sideResolver';
 import { ConfidenceGate } from './confidenceGate';
 import type { CounterSide, ExerciseConfig, ExercisePhase, JointPoints, JointRule, JointTriple } from '../types/exercise';
@@ -162,20 +170,53 @@ export class RuleEngine {
         continue;
       }
 
-      const triple = tripleForSide(rule.triple, this.side);
-      if (!this.gate.isTripleValid(landmarks, triple)) {
-        continue;
-      }
-      const angle = this.measure(landmarks, rule, triple);
-      this.lastMeasurements.push({ ruleId: rule.id, value: angle });
-      this.updateDirection(rule.id, angle);
+      const primarySide = this.side;
+      const primaryTriple = tripleForSide(rule.triple, primarySide);
+      const otherSide: ResolvedSide = primarySide === 'left' ? 'right' : 'left';
+      const otherTriple = tripleForSide(rule.triple, otherSide);
+      const isDistinctOpposite =
+        otherTriple.a !== primaryTriple.a || otherTriple.b !== primaryTriple.b;
 
-      if (!this.isRuleActive(rule, phase)) {
-        continue;
+      const primaryValid = this.gate.isTripleValid(landmarks, primaryTriple);
+      const oppositeValid =
+        this.sideMode === 'auto' &&
+        isDistinctOpposite &&
+        view !== 'side' &&
+        this.gate.isTripleValid(landmarks, otherTriple) &&
+        isTripleNonDegenerate(landmarks, otherTriple, aspect);
+
+      let primaryViolation: RuleViolation | null = null;
+      if (primaryValid) {
+        const angle = this.measureWithView(landmarks, rule, primaryTriple, view, validWorld);
+        this.lastMeasurements.push({ ruleId: rule.id, value: angle });
+        this.updateDirection(rule.id, angle);
+        if (this.isRuleActive(rule, phase, rule.id)) {
+          primaryViolation = this.evaluateRule(rule, timestampMs, primaryTriple, angle, rule.id);
+        }
       }
-      const violation = this.evaluateRule(rule, timestampMs, triple, angle);
-      if (violation) {
-        violations.push(violation);
+
+      let oppositeViolation: RuleViolation | null = null;
+      if (oppositeValid) {
+        const otherKey = `${rule.id}__${otherSide}`;
+        const otherAngle = this.measureWithView(landmarks, rule, otherTriple, view, validWorld);
+        if (!primaryValid) {
+          this.lastMeasurements.push({ ruleId: rule.id, value: otherAngle });
+        }
+        this.updateDirection(otherKey, otherAngle);
+        if (this.isRuleActive(rule, phase, otherKey)) {
+          oppositeViolation = this.evaluateRule(
+            rule,
+            timestampMs,
+            otherTriple,
+            otherAngle,
+            otherKey,
+          );
+        }
+      }
+
+      const chosen = pickWorseViolation(primaryViolation, oppositeViolation);
+      if (chosen) {
+        violations.push(chosen);
       }
     }
     return violations;
@@ -194,7 +235,9 @@ export class RuleEngine {
       return violations;
     }
     this.updateSide(landmarks);
-    const view = detectCameraView(landmarks, getVideoAspectRatio());
+    const aspect = getVideoAspectRatio();
+    const view = detectCameraView(landmarks, aspect);
+    const validWorld = hasValidWorldLandmarks(_worldLandmarks) ? _worldLandmarks : undefined;
 
     for (const rule of this.config.rules) {
       const metric = rule.metric ?? 'angle';
@@ -210,26 +253,59 @@ export class RuleEngine {
         ) {
           continue;
         }
-        const diff = this.measureBilateralDiff(landmarks, leftTriple, rightTriple);
+        const diff = this.measureBilateralDiff(landmarks, leftTriple, rightTriple, validWorld);
         this.lastMeasurements.push({ ruleId: rule.id, value: diff });
         this.updateDirection(rule.id, diff);
-        const violation = this.evaluateRule(rule, timestampMs, leftTriple, diff);
+        const violation = this.evaluateRule(rule, timestampMs, leftTriple, diff, rule.id);
         if (violation) {
           violations.push(violation);
         }
         continue;
       }
 
-      const triple = tripleForSide(rule.triple, this.side);
-      if (!this.gate.isTripleValid(landmarks, triple)) {
-        continue;
+      const primarySide = this.side;
+      const primaryTriple = tripleForSide(rule.triple, primarySide);
+      const otherSide: ResolvedSide = primarySide === 'left' ? 'right' : 'left';
+      const otherTriple = tripleForSide(rule.triple, otherSide);
+      const isDistinctOpposite =
+        otherTriple.a !== primaryTriple.a || otherTriple.b !== primaryTriple.b;
+
+      const primaryValid = this.gate.isTripleValid(landmarks, primaryTriple);
+      const oppositeValid =
+        this.sideMode === 'auto' &&
+        isDistinctOpposite &&
+        view !== 'side' &&
+        this.gate.isTripleValid(landmarks, otherTriple) &&
+        isTripleNonDegenerate(landmarks, otherTriple, aspect);
+
+      let primaryViolation: RuleViolation | null = null;
+      if (primaryValid) {
+        const angle = this.measureWithView(landmarks, rule, primaryTriple, view, validWorld);
+        this.lastMeasurements.push({ ruleId: rule.id, value: angle });
+        this.updateDirection(rule.id, angle);
+        primaryViolation = this.evaluateRule(rule, timestampMs, primaryTriple, angle, rule.id);
       }
-      const angle = this.measure(landmarks, rule, triple);
-      this.lastMeasurements.push({ ruleId: rule.id, value: angle });
-      this.updateDirection(rule.id, angle);
-      const violation = this.evaluateRule(rule, timestampMs, triple, angle);
-      if (violation) {
-        violations.push(violation);
+
+      let oppositeViolation: RuleViolation | null = null;
+      if (oppositeValid) {
+        const otherKey = `${rule.id}__${otherSide}`;
+        const otherAngle = this.measureWithView(landmarks, rule, otherTriple, view, validWorld);
+        if (!primaryValid) {
+          this.lastMeasurements.push({ ruleId: rule.id, value: otherAngle });
+        }
+        this.updateDirection(otherKey, otherAngle);
+        oppositeViolation = this.evaluateRule(
+          rule,
+          timestampMs,
+          otherTriple,
+          otherAngle,
+          otherKey,
+        );
+      }
+
+      const chosen = pickWorseViolation(primaryViolation, oppositeViolation);
+      if (chosen) {
+        violations.push(chosen);
       }
     }
     return violations;
@@ -243,7 +319,7 @@ export class RuleEngine {
    * 若不看方向，用户规范下落时会被喊「没抬到与肩平行」。
    * 真人视频实测下落占整个动作 39% 的时间，误报窗口极大。
    */
-  private isRuleActive(rule: JointRule, phase: ExercisePhase): boolean {
+  private isRuleActive(rule: JointRule, phase: ExercisePhase, trackKey = rule.id): boolean {
     if (rule.activePhases && rule.activePhases.length > 0) {
       if (!rule.activePhases.includes(phase)) {
         return false;
@@ -252,7 +328,7 @@ export class RuleEngine {
     // 方向门控：只在上举或只在下落时判定
     const want = rule.activeDirection;
     if (want && want !== 'both') {
-      const cur = this.direction.get(rule.id) ?? 'flat';
+      const cur = this.direction.get(trackKey) ?? 'flat';
       // 方向未建立时（刚开始动）不判定，避免第一帧误报
       if (cur === 'flat' || cur !== want) {
         return false;
@@ -272,6 +348,7 @@ export class RuleEngine {
     timestampMs: number,
     triple: JointPoints,
     angle: number,
+    trackKey = rule.id,
   ): RuleViolation | null {
     const [low, high] = rule.targetRange;
     // 两点度量没有 c，用 b 占位，画布高亮只用到前两项
@@ -286,7 +363,7 @@ export class RuleEngine {
      * 避免用户正在弯举（165°→90° 还在动）时被催「没弯到位」。
      */
     if (rule.requireStallMs !== undefined && rule.requireStallMs > 0) {
-      const moved = this.lastMoveAt.get(rule.id);
+      const moved = this.lastMoveAt.get(trackKey);
       if (moved === undefined || timestampMs - moved < rule.requireStallMs) {
         return null;
       }
@@ -336,6 +413,36 @@ export class RuleEngine {
     const la = calcJointAngle(landmarks, leftTriple);
     const ra = calcJointAngle(landmarks, rightTriple);
     return Math.abs(la - ra);
+  }
+
+  /**
+   * 结合机位与 3D 关键点测量规则数值：
+   * - 正面机位下的大臂固定（elbow-drift）与躯干后仰（torso-lean）在前后方向偏移时
+   *   2D 投影几乎不变，因此同时参考 3D 空间竖直夹角（取更明显的一方），
+   *   让正面拍摄时「大臂前甩 / 身体后仰」与侧面拍摄一样精准检出。
+   */
+  private measureWithView(
+    landmarks: Landmark[],
+    rule: JointRule,
+    triple: JointPoints,
+    view: CameraViewAngle,
+    validWorld?: Landmark[],
+  ): number {
+    const val2D = this.measure(landmarks, rule, triple);
+    if (
+      (rule.metric ?? 'angle') === 'vAngle' &&
+      view === 'front' &&
+      validWorld &&
+      (rule.id === 'elbow-drift' || rule.id === 'torso-lean')
+    ) {
+      const wa = validWorld[triple.a];
+      const wb = validWorld[triple.b];
+      if (wa && wb && Math.hypot(wb.x - wa.x, wb.y - wa.y, wb.z - wa.z) >= 0.08) {
+        const val3D = calcVerticalAngle3D(wa, wb);
+        return Math.max(val2D, val3D);
+      }
+    }
+    return val2D;
   }
 
   /**
@@ -448,4 +555,48 @@ export class RuleEngine {
     this.config = { ...this.config, rules };
     this.resetDirection();
   }
+}
+
+/** 校验骨骼段长度非退化，过滤未赋值的占位关键点（如单测里全为 {0.5, 0.5} 的对侧点） */
+function isTripleNonDegenerate(
+  landmarks: Landmark[],
+  triple: JointPoints,
+  aspect: number,
+): boolean {
+  const pa = landmarks[triple.a];
+  const pb = landmarks[triple.b];
+  if (!pa || !pb) {
+    return false;
+  }
+  const len1 = Math.hypot((pb.x - pa.x) * aspect, pb.y - pa.y);
+  if (len1 < 0.02) {
+    return false;
+  }
+  if ('c' in triple) {
+    const pc = landmarks[triple.c];
+    if (!pc) {
+      return false;
+    }
+    const len2 = Math.hypot((pc.x - pb.x) * aspect, pc.y - pb.y);
+    if (len2 < 0.02) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** 双侧均违规时取偏离目标区间更严重的一侧（单侧违规直接返回该侧） */
+function pickWorseViolation(
+  a: RuleViolation | null,
+  b: RuleViolation | null,
+): RuleViolation | null {
+  if (!a) return b;
+  if (!b) return a;
+  const dev = (v: RuleViolation): number => {
+    const [low, high] = v.targetRange;
+    if (v.actualAngle < low) return low - v.actualAngle;
+    if (v.actualAngle > high) return v.actualAngle - high;
+    return 0;
+  };
+  return dev(b) > dev(a) ? b : a;
 }

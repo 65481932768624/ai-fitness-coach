@@ -103,6 +103,17 @@ const DEFAULT_CONFIRM_FRAMES = 3;
 /** 忽略小于这个值的帧间变化，关键点抖动不算 */
 const NOISE_FLOOR_DEG = 0.3;
 
+/** 适合启用 3D 前后甩腰/前倾后仰检测的站姿上肢动作 */
+const STANDING_Z_SWAY_EXERCISES = new Set([
+  'db-curl',
+  'db-lateral-raise',
+  'db-front-raise',
+  'cable-front-raise',
+  'face-pull',
+  'standing-overhead-db-triceps',
+  'bar-pushdown',
+]);
+
 /**
  * 摇晃监控器。
  *
@@ -115,9 +126,11 @@ export class SwayMonitor {
   private window: Array<{ v: number; t: number }> = [];
   /** 直立基线窗口（2D 横向，含时间戳） */
   private baseBuf: Array<{ v: number; t: number }> = [];
-  /** 3D 前后倾角滑动窗口（用于正面视角抓前后甩腰） */
+  /** 3D 前后倾角滑动窗口（用于正面/斜45°视角抓前后甩腰与后仰借力） */
   private windowZ: Array<{ v: number; t: number }> = [];
   private baseBufZ: Array<{ v: number; t: number }> = [];
+  /** 3D 前后倾角轻量指数平滑状态（压掉单帧深度毛刺，保留真实 0.5-2Hz 前后摇晃） */
+  private smoothTiltZ: number | null = null;
   /** 躯干 2D 长度滑动基线（过滤走向/远离手机镜头时的缩放伪 3D 前后倾） */
   private torsoLenBuf: Array<{ v: number; t: number }> = [];
   private streakMs = 0;
@@ -231,13 +244,23 @@ export class SwayMonitor {
     pushTimedVal(this.torsoLenBuf, torso2D, nowMs, this.baselineWindow, this.baselineSpanMs);
     const baseTorso2D =
       this.torsoLenBuf.length >= 6 ? median(this.torsoLenBuf.map((p) => p.v)) : torso2D;
-    const isWalkingZoom =
-      baseTorso2D > 0.05 && Math.abs(torso2D - baseTorso2D) / baseTorso2D > 0.13;
-    const hipsInFrame = lh.y <= 0.88 && rh.y <= 0.88 && torso2D <= 0.48;
+    // 走近镜头会使躯干 2D 长度明显放大（> +13%）；而前后仰/前倾只会因透视投影略微缩短躯干（cos 30° ≈ -13.4%），
+    // 因此缩短方向放宽到 -25%，防止真实前后大幅摇晃被误当成走近/远离镜头而静默。
+    const torsoGrowRatio = baseTorso2D > 0.05 ? (torso2D - baseTorso2D) / baseTorso2D : 0;
+    const torsoShrinkRatio = baseTorso2D > 0.05 ? (baseTorso2D - torso2D) / baseTorso2D : 0;
+    const isWalkingZoom = torsoGrowRatio > 0.13 || torsoShrinkRatio > 0.25;
+    // 兼容手机竖屏「上半身入镜」取景（髋点常在画面底部 y=0.88-0.96，躯干占比 0.45-0.65）
+    const hipsInFrame = lh.y <= 0.97 && rh.y <= 0.97 && torso2D <= 0.7;
     const lk = landmarks[25];
     const rk = landmarks[26];
     let standingLike = true;
-    if (lk && rk && Math.min(lk.visibility, rk.visibility) >= 0.45) {
+    if (
+      lk &&
+      rk &&
+      Math.min(lk.visibility, rk.visibility) >= 0.45 &&
+      lk.y <= 0.99 &&
+      rk.y <= 0.99
+    ) {
       // 计算髋角（肩-髋-膝）：坐姿牧师凳 < 120°，站姿 >= 140°
       const v1x = (ls.x - lh.x) * ar;
       const v1y = ls.y - lh.y;
@@ -269,7 +292,10 @@ export class SwayMonitor {
       const wHpY = (wlh.y + wrh.y) / 2;
       const wDy = Math.abs(wShY - wHpY);
       if (wDy > 0.08) {
-        const tiltZ = (Math.atan2(wShZ - wHpZ, wDy) * 180) / Math.PI;
+        const rawTiltZ = (Math.atan2(wShZ - wHpZ, wDy) * 180) / Math.PI;
+        const tiltZ =
+          this.smoothTiltZ === null ? rawTiltZ : this.smoothTiltZ * 0.35 + rawTiltZ * 0.65;
+        this.smoothTiltZ = tiltZ;
         pushTimedVal(this.windowZ, tiltZ, nowMs, this.windowSize, this.windowSpanMs);
         pushTimedVal(this.baseBufZ, tiltZ, nowMs, this.baselineWindow, this.baselineSpanMs);
         hasZ =
@@ -305,29 +331,8 @@ export class SwayMonitor {
 
     const isLat = opts?.exerciseId === 'db-lateral-raise';
     const isCurl = opts?.exerciseId === 'db-curl';
-    const frontFacingEnough = torso2D > 1e-6 && shWidth2D / torso2D >= 0.45;
-
-    if (
-      hasZ &&
-      !isWalkingZoom &&
-      (isLat || (isCurl && frontFacingEnough)) &&
-      this.windowZ.length >= 6
-    ) {
-      const latestZ = this.windowZ[this.windowZ.length - 1].v;
-      const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ);
-      // 16 视频实测：
-      // - 侧平举正常/仅耸肩 ampZ≤13°, velZ≤1.52；真实前后甩腰 ampZ=18-26°, velZ=1.88-2.31
-      // - 弯举受前臂近景遮挡深度波动更大，维持 ampZ≥22°, velZ≥2.8
-      const zAmpThr = isLat ? 17.5 : 22;
-      const zVelThr = isLat ? 1.7 : Math.max(2.8, this.minAngularVelocity * 2.2);
-      if (
-        statsZ.amplitude >= Math.max(zAmpThr, activeStats.amplitude * 1.25) &&
-        statsZ.angularVelocity >= zVelThr
-      ) {
-        activeStats = statsZ;
-        isBackForth = true;
-      }
-    }
+    const allowZSway = !opts?.exerciseId || STANDING_Z_SWAY_EXERCISES.has(opts.exerciseId);
+    const frontFacingEnough = torso2D > 1e-6 && shWidth2D / torso2D >= 0.38;
 
     const dynamicOnly =
       opts?.exerciseId === 'barbell-squat' || opts?.exerciseId === 'wide-pulldown';
@@ -352,12 +357,43 @@ export class SwayMonitor {
           : this.minAngularVelocity;
 
     let reason: SwayVerdict['reason'] | null = null;
-    if (!dynamicOnly && !isBackForth && activeStats.offset >= offsetFloor) {
+    if (!dynamicOnly && stats2D.offset >= offsetFloor) {
       reason = 'offset';
-    } else if (activeStats.amplitude >= ampFloor && activeStats.angularVelocity >= velFloor) {
+    } else if (stats2D.amplitude >= ampFloor && stats2D.angularVelocity >= velFloor) {
       reason = 'amplitude';
-    } else if (activeStats.angularVelocity >= velFloor * 2) {
+    } else if (stats2D.angularVelocity >= velFloor * 2) {
       reason = 'velocity';
+    }
+
+    if (
+      hasZ &&
+      !isWalkingZoom &&
+      allowZSway &&
+      (isLat || !opts?.exerciseId || frontFacingEnough) &&
+      this.windowZ.length >= 6
+    ) {
+      const latestZ = this.windowZ[this.windowZ.length - 1].v;
+      const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ);
+      // 经过 0.65/0.35 轻平滑后，单帧深度毛刺显著衰减；
+      // 同时覆盖「前后持续后仰/前倾 offset」与「前后往复甩腰 amplitude+velocity」，
+      // 解决此前只报左右摇晃、前后摇晃门槛过高且禁用 offset 导致不报错的问题。
+      const zOffsetThr = isLat ? 11.5 : 12;
+      const zAmpThr = isLat ? 13.5 : 14.5;
+      const zVelThr = isLat ? 1.15 : 1.25;
+      const zDynamicHit = statsZ.amplitude >= zAmpThr && statsZ.angularVelocity >= zVelThr;
+      const zOffsetHit = !dynamicOnly && statsZ.offset >= zOffsetThr;
+
+      if (zDynamicHit || zOffsetHit) {
+        const zDominates2D =
+          reason === null ||
+          statsZ.amplitude >= stats2D.amplitude * 1.15 ||
+          statsZ.offset >= stats2D.offset * 1.2;
+        if (zDominates2D) {
+          activeStats = statsZ;
+          isBackForth = true;
+          reason = zDynamicHit ? 'amplitude' : 'offset';
+        }
+      }
     }
 
     if (reason === null) {
@@ -435,6 +471,7 @@ export class SwayMonitor {
     this.baseBuf = [];
     this.windowZ = [];
     this.baseBufZ = [];
+    this.smoothTiltZ = null;
     this.torsoLenBuf = [];
     this.streakMs = 0;
     this.lastTs = -1;
