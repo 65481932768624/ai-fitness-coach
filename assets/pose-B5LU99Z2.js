@@ -1,0 +1,1 @@
+function n(t){if(!t||t.length<33)return!1;for(const a of[11,12,23,24,25,26]){const e=t[a];if(e&&(Math.abs(e.x)>1e-4||Math.abs(e.y)>1e-4||Math.abs(e.z)>1e-4))return!0}return!1}function r(){return Array.from({length:33},()=>({x:0,y:0,z:0,visibility:0}))}function s(t){return{landmarks:r(),timestampMs:t,detected:!1}}export{s as c,n as h};
