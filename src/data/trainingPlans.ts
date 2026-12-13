@@ -66,7 +66,7 @@ export const PLAN_OPTIONS: PlanOption[] = [
         items: [
           { id: 'machine-press', sets: 3, reps: '10–12', cue: '座椅高度让握把与胸同高，沉肩推出' },
           { id: 'db-incline-press', sets: 3, reps: '10', cue: '上斜 30°，大臂低于肩线' },
-          { id: 'diamond-pushup', sets: 2, reps: '8–12', cue: '身体一条直线，肘部 45°' },
+          { id: 'pec-deck', sets: 2, reps: '12', cue: '沉肩挺胸，顶峰停顿 1 秒夹紧胸中缝' },
           { id: 'machine-shoulder-press', sets: 2, reps: '10–12', cue: '小臂垂直地面，下放到耳朵高度' },
           { id: 'db-lateral-raise', sets: 3, reps: '12–15', cue: '肘领先，抬到与肩平行就停' },
           { id: 'bar-pushdown', sets: 2, reps: '12', cue: '大臂夹紧不动，只有小臂动' },
@@ -191,7 +191,6 @@ export const PLAN_OPTIONS: PlanOption[] = [
           { id: 'db-press', sets: 3, reps: '8–10', cue: '哑铃幅度更大' },
           { id: 'machine-press', sets: 3, reps: '10–12', cue: '推胸稳定发力' },
           { id: 'pec-deck', sets: 3, reps: '12–15', cue: '收尾夹胸，顶峰停 1 秒' },
-          { id: 'close-pushup', sets: 3, reps: '10–15', cue: '窄距控制，收尾力竭' },
         ],
       },
       {

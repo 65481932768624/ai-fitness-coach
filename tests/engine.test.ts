@@ -743,12 +743,14 @@ test('浮点音量差异也能识别', () => {
 
 suite('T3 扩展性验证');
 
-test('注册表含精简后的 37 个目标动作（benchpress + 36 库动作）', () => {
+test('注册表含精简后的 35 个目标动作（benchpress + 34 库动作，不含已删除俯卧撑）', () => {
   const ids = Object.keys(EXERCISE_REGISTRY);
   for (const core of ['benchpress', 'wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'db-curl']) {
     assertEqual(ids.includes(core), true, `注册表应含 ${core}`);
   }
-  assertEqual(EXERCISE_LIST.length, 37, `动作列表应为 37 项，实际 ${EXERCISE_LIST.length}`);
+  assertEqual(ids.includes('diamond-pushup'), false, '钻石俯卧撑应已删除');
+  assertEqual(ids.includes('close-pushup'), false, '窄距俯卧撑应已删除');
+  assertEqual(EXERCISE_LIST.length, 35, `动作列表应为 35 项，实际 ${EXERCISE_LIST.length}`);
 });
 
 test('库动作与手写动作不重复注册', () => {
@@ -759,7 +761,7 @@ test('库动作与手写动作不重复注册', () => {
 
 test('库动作都有教学资料（guidance）与规则', () => {
   const lib = EXERCISE_LIST.filter((e) => e.guidance);
-  assertEqual(lib.length, 37, `带 guidance 的动作应为 37，实际 ${lib.length}`);
+  assertEqual(lib.length, 35, `带 guidance 的动作应为 35，实际 ${lib.length}`);
   for (const e of lib.slice(0, 8)) {
     assertEqual(e.guidance.coachingCues.length > 0, true, `${e.name} 应有周期要领`);
     assertEqual(e.guidance.setupCues.length > 0, true, `${e.name} 应有器材准备提示`);
