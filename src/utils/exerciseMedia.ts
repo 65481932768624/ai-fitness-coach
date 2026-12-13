@@ -105,8 +105,9 @@ const EXERCISE_MEDIA_MAP: Record<string, ExerciseMediaAsset> = {
     has3DDemo: true,
   },
   'db-curl': {
-    cardImage: `${BASE_URL}images/exercises/db-curl-start.webp`,
+    cardImage: `${BASE_URL}images/exercises/db-curl-peak.webp`,
     startFrame: `${BASE_URL}images/exercises/db-curl-start.webp`,
+    peakFrame: `${BASE_URL}images/exercises/db-curl-peak.webp`,
     demoVideo: `${BASE_URL}videos/demos/db-curl.mp4`,
     has3DDemo: true,
   },
