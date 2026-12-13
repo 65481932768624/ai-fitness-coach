@@ -42,7 +42,7 @@ export function SearchPage(): JSX.Element {
     if (!exercise.supported) {
       return;
     }
-    navigate(`/training/${exercise.id}`);
+    navigate(`/exercise/${exercise.id}`);
   };
 
   return (
@@ -124,7 +124,7 @@ export function SearchPage(): JSX.Element {
         <p className="text-[13px] font-medium text-ink-800">
           {trimmed ? `找到 ${results.length} 个相关动作` : `全部可选动作（${results.length}）`}
         </p>
-        <span className="text-[11.5px] text-ink-400">点击动作即可开始训练</span>
+        <span className="text-[11.5px] text-ink-400">点击查看动作演示并开始训练</span>
       </div>
 
       {results.length > 0 ? (

@@ -27,7 +27,7 @@
  * 部署新版本时改这个常量即可。
  */
 
-const CACHE_VERSION = 'v15';
+const CACHE_VERSION = 'v16';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const MODEL_CACHE = `model-${CACHE_VERSION}`;
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
@@ -53,7 +53,8 @@ function isModelAsset(url) {
 function isHashedAsset(url) {
   return (
     /\/assets\/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?)$/.test(url.pathname) ||
-    url.pathname.includes('/audio/cues/')
+    url.pathname.includes('/audio/cues/') ||
+    url.pathname.includes('/images/exercises/')
   );
 }
 
@@ -101,8 +102,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const url = new URL(req.url);
-  // 跨域资源不接管（避免干扰第三方接口）
-  if (url.origin !== self.location.origin) {
+  // 跨域资源或带 Range 的视频流不接管（防止 iOS/微信 206 Partial Content 视频播放异常）
+  if (
+    url.origin !== self.location.origin ||
+    req.headers.has('range') ||
+    url.pathname.endsWith('.mp4') ||
+    url.pathname.endsWith('.webm')
+  ) {
     return;
   }
 

@@ -54,7 +54,7 @@ export function HomePage(): JSX.Element {
 
   const handleSelect = (exercise: ExerciseConfig): void => {
     if (exercise.supported) {
-      navigate(`/training/${exercise.id}`);
+      navigate(`/exercise/${exercise.id}`);
     }
   };
 

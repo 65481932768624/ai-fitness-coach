@@ -11,6 +11,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ActionSelectPage } from './pages/ActionSelectPage';
+import { ExerciseDemoPage } from './pages/ExerciseDemoPage';
 import { HomePage } from './pages/HomePage';
 import { LiveTrainingPage } from './pages/LiveTrainingPage';
 import { PlanPage } from './pages/PlanPage';
@@ -45,6 +46,7 @@ export function App(): JSX.Element {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/exercises" element={<ActionSelectPage />} />
+        <Route path="/exercise/:exerciseId" element={<ExerciseDemoPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/training/:exerciseId" element={<LiveTrainingPage />} />
         <Route path="/result" element={<ResultPage />} />
