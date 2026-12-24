@@ -136,7 +136,6 @@ export class PoseEngine {
   private activeRepStartMs = 0;
   private activeRepPausedBaseMs = 0;
   private readonly cueTracker = new CueTracker();
-  private lastSummary: import('./errorTaxonomy').ErrorSummary | null = null;
   /** 是否启用自校准（可由设置关闭） */
   private calibrationEnabled = true;
 
@@ -161,8 +160,6 @@ export class PoseEngine {
   private repBuffer: RepBuffer | null = null;
   private judgeScheduler = new JudgeScheduler();
   private judgeConfig: JudgeConfig | null = null;
-  /** 最近一次大模型判定结果 */
-  private lastJudge: JudgeResult | null = null;
   /** 大模型判定回调（供 UI 展示） */
   private judgeCallback: ((r: JudgeResult) => void) | null = null;
   /** 是否正在等大模型返回 */
@@ -338,7 +335,6 @@ export class PoseEngine {
     this.sway.reset();
     this.repBuffer?.reset();
     this.judgeScheduler.reset();
-    this.lastJudge = null;
     this.shrug.reset();
     this.repQuality.reset();
     this.ruleEngine?.resetDirection();
@@ -372,11 +368,6 @@ export class PoseEngine {
    */
   onFrame(cb: FrameSnapshotCallback): void {
     this.frameCallback = cb;
-  }
-
-  /** 获取最近一次快照 */
-  getSnapshot(): FrameSnapshot {
-    return this.lastSnapshot;
   }
 
   /**
@@ -1419,7 +1410,7 @@ export class PoseEngine {
      * 生成归因结论：告诉用户「这次主要是哪类问题」，
      * 而不是罗列 8 条零散的错误。
      */
-    this.lastSummary = summarize(
+    const errorSummary = summarize(
       this.accumulatedViolations.map((v) => {
         const category = categorize(v.ruleId);
         return {
@@ -1445,8 +1436,8 @@ export class PoseEngine {
         passReps: 0,
         avgScore: 0,
         topIssues,
-        errorVerdict: this.lastSummary?.verdict,
-        categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
+        errorVerdict: errorSummary?.verdict,
+        categoryBreakdown: errorSummary?.byCategory as unknown as Record<string, number>,
       };
     }
 
@@ -1467,8 +1458,8 @@ export class PoseEngine {
         holdDurationMs: this.holdElapsedMs,
         passRate,
         topIssues,
-        errorVerdict: this.lastSummary?.verdict,
-        categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
+        errorVerdict: errorSummary?.verdict,
+        categoryBreakdown: errorSummary?.byCategory as unknown as Record<string, number>,
       };
     }
 
@@ -1491,8 +1482,8 @@ export class PoseEngine {
       passReps,
       avgScore,
       topIssues,
-      errorVerdict: this.lastSummary?.verdict,
-      categoryBreakdown: this.lastSummary?.byCategory as unknown as Record<string, number>,
+      errorVerdict: errorSummary?.verdict,
+      categoryBreakdown: errorSummary?.byCategory as unknown as Record<string, number>,
     };
   }
 
@@ -1511,16 +1502,6 @@ export class PoseEngine {
       .map(([ruleId, info]) => ({ ruleId, label: info.label, count: info.count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 3);
-  }
-
-  /**
-   * 本组的归因结论（「这次主要是稳定性问题」）。
-   *
-   * 由 buildSummary 在结束时生成，UI 可在结果页展示，
-   * 比罗列一堆错误更有指导意义。
-   */
-  getErrorSummary(): import('./errorTaxonomy').ErrorSummary | null {
-    return this.lastSummary;
   }
 
   /** 设置用户 BMI（来自个人体型设置，用于体型先验冷启动适配） */
@@ -1661,7 +1642,6 @@ export class PoseEngine {
     }
     if (!cfg) {
       this.repBuffer = null;
-      this.lastJudge = null;
     }
   }
 
@@ -1670,30 +1650,9 @@ export class PoseEngine {
     this.judgeCallback = cb;
   }
 
-  /** 最近一次大模型判定 */
-  getLastJudge(): JudgeResult | null {
-    return this.lastJudge;
-  }
-
   /** 获取最近一次导出的 3D 动作样本（供训练页下载 JSONL 反哺端侧模型） */
   getRecordedRepSamples(): RepSampleRecord[] {
     return [...this.recordedSamples];
-  }
-
-  /** 获取当前 5 动作端侧模型与底层感知状态 */
-  getModelStatus(): {
-    poseModelPath: string;
-    isCoreFive: boolean;
-    mlClassifierReady: boolean;
-    dtwReady: boolean;
-  } {
-    const id = this.config?.id ?? '';
-    return {
-      poseModelPath: this.detector.getModelPath(),
-      isCoreFive: this.isCoreFive,
-      mlClassifierReady: id ? this.modelClassifier.isReady(id) : false,
-      dtwReady: id ? this.dtwEvaluator.supports(id) : false,
-    };
   }
 
   /**
@@ -1767,7 +1726,6 @@ export class PoseEngine {
         if (!result) {
           return;
         }
-        this.lastJudge = result;
 
         // 同步回填到样本缓存，便于后续自动标注训练端侧小模型
         if (sampleIdx >= 0 && this.recordedSamples[sampleIdx]) {

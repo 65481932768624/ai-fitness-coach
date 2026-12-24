@@ -285,7 +285,3 @@ export const PLAN_OPTIONS: PlanOption[] = [
     ],
   },
 ];
-
-export function getPlan(id: string): PlanOption | null {
-  return PLAN_OPTIONS.find((p) => p.id === id) ?? null;
-}

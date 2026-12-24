@@ -421,25 +421,3 @@ export class CameraViewTracker {
     this.current = null;
   }
 }
-
-/**
- * 3D 耸肩相对高度指标：肩中点沿人体纵轴相对躯干长度的位置比例。
- */
-export function calcShoulderElevation3D(world: Landmark[]): number {
-  const ls = world[LM.LEFT_SHOULDER];
-  const rs = world[LM.RIGHT_SHOULDER];
-  const lh = world[LM.LEFT_HIP];
-  const rh = world[LM.RIGHT_HIP];
-  const le = world[LM.LEFT_EAR];
-  const re = world[LM.RIGHT_EAR];
-  if (!ls || !rs || !lh || !rh || !le || !re) {
-    return 0;
-  }
-  const frame = buildBodyFrame(world);
-  const shMid = scale3(add3(ls, rs), 0.5);
-  const hipMid = scale3(add3(lh, rh), 0.5);
-  const earMid = scale3(add3(le, re), 0.5);
-  const torsoLen = Math.max(dot3(sub3(shMid, hipMid), frame.up), 0.15);
-  const earShoulder = dot3(sub3(earMid, shMid), frame.up);
-  return earShoulder / torsoLen;
-}

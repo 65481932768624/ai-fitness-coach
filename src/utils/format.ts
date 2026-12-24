@@ -38,16 +38,6 @@ export function formatPercent(ratio: number): string {
 }
 
 /**
- * 数值区间约束。
- */
-export function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) {
-    return min;
-  }
-  return Math.min(max, Math.max(min, value));
-}
-
-/**
  * 将 ISO 时间串格式化为本地可读时间。
  * @param iso ISO 8601 字符串
  */

@@ -104,14 +104,6 @@ video {
     @apply rounded-panel border border-mint-bright/45 bg-white text-ink-900 shadow-mintring;
   }
 
-  .card-quiet {
-    @apply rounded-card border border-slate-900/[.05] bg-paper-soft/90 text-ink-900;
-  }
-
-  .card-deep {
-    @apply relative overflow-hidden rounded-block border border-slate-900/[.08] bg-deep text-white shadow-block;
-  }
-
   .card-interactive {
     @apply relative overflow-hidden rounded-card border border-slate-900/[.06] bg-white text-ink-900 shadow-soft;
     transition:
@@ -131,10 +123,6 @@ video {
   /* 实时训练相机内浮层（始终深色磨砂保证任意光线下的骨骼与字迹清晰） */
   .glass-dark {
     @apply border border-white/15 bg-slate-950/75 text-white backdrop-blur-md;
-  }
-
-  .glass-dark-strong {
-    @apply border border-white/20 bg-slate-950/85 text-white backdrop-blur-xl;
   }
 
   .glass-light {
@@ -181,38 +169,13 @@ video {
     @apply inline-flex items-center justify-center gap-2 rounded-full border border-slate-900/[.09] bg-white px-4 py-2.5 text-[13.5px] font-medium text-ink-700 transition duration-150 hover:border-slate-900/20 hover:bg-paper-soft hover:text-ink-900 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40;
   }
 
-  .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-coral/30 bg-coral/10 px-4 py-2.5 text-[13.5px] font-medium text-coral transition duration-150 hover:bg-coral/15 active:scale-[0.97];
-  }
-
   .icon-btn {
     @apply flex h-9 w-9 items-center justify-center rounded-full border border-slate-900/[.07] bg-white text-ink-700 shadow-soft transition duration-150 hover:border-azure/35 hover:text-ink-900 active:scale-95;
-  }
-
-  /* Apple 风格浅色分段胶囊容器 */
-  .segment-track {
-    @apply rounded-2xl bg-[#E8EEF5] p-1;
-  }
-
-  .segment-btn {
-    @apply rounded-xl px-3 py-2 text-[12.5px] font-medium text-ink-500 transition-all duration-150;
-  }
-
-  .segment-btn-active {
-    @apply bg-white font-semibold text-ink-900 shadow-soft;
   }
 
   /* ---------------- 排版与数据数字 ---------------- */
   .display {
     @apply font-bold tracking-[-0.025em] text-ink-900;
-  }
-
-  .display-onDark {
-    @apply font-bold tracking-[-0.03em] text-white;
-  }
-
-  .lede {
-    @apply text-[14px] leading-[1.7] text-ink-500 sm:text-[15px];
   }
 
   .eyebrow {
@@ -222,19 +185,6 @@ video {
   .num {
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1;
-  }
-
-  .hairline {
-    @apply border-t border-slate-900/[.06];
-  }
-
-  .stat-card {
-    transform: translateZ(0) scale(1);
-    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
-    will-change: transform;
-  }
-  .stat-card:active {
-    transform: translateZ(0) scale(0.97);
   }
 }
 
@@ -335,9 +285,6 @@ video {
     background: radial-gradient(circle, rgba(16, 201, 151, 0.32) 0%, transparent 70%);
   }
 
-  .page-stage {
-    will-change: opacity;
-  }
   .animate-page-fade {
     animation: pageFadeIn 200ms ease-out both;
   }

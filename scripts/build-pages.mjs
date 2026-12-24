@@ -13,8 +13,7 @@
  */
 
 import { build } from 'vite';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { cp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const repo = process.argv[2] ?? 'ai-fitness-coach';

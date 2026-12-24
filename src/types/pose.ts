@@ -47,9 +47,6 @@ export function hasValidWorldLandmarks(world?: Landmark[]): world is Landmark[] 
   return false;
 }
 
-/** 平滑后的姿态结果（结构与 PoseResult 相同，语义上为滤波后数据） */
-export type SmoothedPoseResult = PoseResult;
-
 /** 关键点索引类型（0-32） */
 export type LandmarkIndex = number;
 

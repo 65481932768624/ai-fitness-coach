@@ -896,19 +896,9 @@ export class RepCounter {
     return this.currentPhaseLabel;
   }
 
-  /** 当前往返行程状态 */
-  getTrip(): RepTripPhase {
-    return this.fsms[this.activeSide].trip;
-  }
-
   /** 本次 rep 是否已到达过目标阶段 */
   hasVisitedTarget(): boolean {
     return this.fsms[this.activeSide].visitedIntermediate;
-  }
-
-  /** 当前主指标趋势方向 */
-  getMotionDirection(): 'up' | 'down' | 'flat' {
-    return this.fsms[this.activeSide].motionDir;
   }
 
   /** 去程方向（供外部查询） */

@@ -32,7 +32,7 @@ export function getVideoAspectRatio(): number {
   return videoAspectRatio;
 }
 
-export { calcAngle3D, calcJointAngle3D, calcVerticalAngle3D } from './pose3d';
+export { calcJointAngle3D } from './pose3d';
 
 /** 将归一化关键点转为等比二维向量（x 乘以宽高比，y 保持） */
 function toVec(lm: Landmark): Vec2 {

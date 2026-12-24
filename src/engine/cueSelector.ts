@@ -232,11 +232,6 @@ export class CueTracker {
     this.saidCount.set(ruleId, (this.saidCount.get(ruleId) ?? 0) + 1);
   }
 
-  /** 当前帧出现的规则（调试用） */
-  getLastFrameRules(): string[] {
-    return [...this.lastFrameRules];
-  }
-
   reset(): void {
     this.saidCount.clear();
     this.consecutive.clear();

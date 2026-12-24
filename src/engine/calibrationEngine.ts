@@ -36,7 +36,7 @@
  * 4. 持久化：校准结果按「动作 + 左右侧」存档，下次训练直接复用
  */
 
-import type { ExerciseConfig, JointRule } from '../types/exercise';
+import type { JointRule } from '../types/exercise';
 
 /** 单个指标的观测统计 */
 export interface MetricObservation {
@@ -209,11 +209,6 @@ export class CalibrationEngine {
     return this.cfg;
   }
 
-  /** 已完成的校准动作次数 */
-  getRepsSeen(): number {
-    return this.repsSeen;
-  }
-
   /** 是否已经有足够数据可以生成校准档案 */
   canFinalize(): boolean {
     if (this.observations.size === 0) {
@@ -358,19 +353,4 @@ function quantile(sorted: number[], q: number): number {
     return sorted[lo];
   }
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
-}
-
-/** 从动作配置构造校准后的配置（规则替换，其余不变） */
-export function calibrateExercise(
-  config: ExerciseConfig,
-  profile: CalibrationProfile | null,
-  cfg?: CalibrationConfig,
-): ExerciseConfig {
-  if (!profile) {
-    return config;
-  }
-  return {
-    ...config,
-    rules: applyCalibration(config.rules, profile, cfg),
-  };
 }

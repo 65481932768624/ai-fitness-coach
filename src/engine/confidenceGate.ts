@@ -56,9 +56,4 @@ export class ConfidenceGate {
     }
     return false;
   }
-
-  /** 设置阈值 */
-  setThreshold(threshold: number): void {
-    this.threshold = threshold;
-  }
 }

@@ -92,7 +92,6 @@ class Storage {
   private memoryFallback = false;
   private memSessions = new Map<string, SessionRecord>();
   private memProfiles = new Map<string, CalibrationProfile>();
-  private memSettings: UserSettings | null = null;
   private initPromise: Promise<void> | null = null;
 
   /** 初始化（幂等，重复调用返回同一个 Promise） */
@@ -151,48 +150,6 @@ class Storage {
     });
   }
 
-  /** 读取最近的训练会话（按时间倒序） */
-  async getRecentSessions(limit = 20): Promise<SessionRecord[]> {
-    await this.init();
-    if (this.memoryFallback || !this.db) {
-      return [...this.memSessions.values()]
-        .sort((a, b) => b.startedAt - a.startedAt)
-        .slice(0, limit);
-    }
-    return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction(STORE_SESSIONS, 'readonly');
-      const store = tx.objectStore(STORE_SESSIONS);
-      const index = store.index('startedAt');
-      const out: SessionRecord[] = [];
-      const req = index.openCursor(null, 'prev');
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (cursor && out.length < limit) {
-          out.push(cursor.value as SessionRecord);
-          cursor.continue();
-        } else {
-          resolve(out);
-        }
-      };
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  /** 读取某个动作的所有历史 */
-  async getSessionsByExercise(exerciseId: string): Promise<SessionRecord[]> {
-    await this.init();
-    if (this.memoryFallback || !this.db) {
-      return [...this.memSessions.values()].filter((s) => s.exerciseId === exerciseId);
-    }
-    return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction(STORE_SESSIONS, 'readonly');
-      const index = tx.objectStore(STORE_SESSIONS).index('exerciseId');
-      const req = index.getAll(exerciseId);
-      req.onsuccess = () => resolve(req.result as SessionRecord[]);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
   /** 保存校准档案（key = exerciseId:side） */
   async saveProfile(profile: CalibrationProfile): Promise<void> {
     await this.init();
@@ -248,26 +205,11 @@ class Storage {
     });
   }
 
-  /** 保存用户偏好 */
-  async saveSettings(settings: UserSettings): Promise<void> {
-    await this.init();
-    if (this.memoryFallback || !this.db) {
-      this.memSettings = settings;
-      return;
-    }
-    return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction(STORE_SETTINGS, 'readwrite');
-      tx.objectStore(STORE_SETTINGS).put({ key: 'user', ...settings });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
   /** 读取用户偏好（没有则返回默认值） */
   async getSettings(): Promise<UserSettings> {
     await this.init();
     if (this.memoryFallback || !this.db) {
-      return this.memSettings ?? { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS };
     }
     return new Promise((resolve) => {
       const tx = this.db!.transaction(STORE_SETTINGS, 'readonly');
@@ -283,33 +225,6 @@ class Storage {
       };
       req.onerror = () => resolve({ ...DEFAULT_SETTINGS });
     });
-  }
-
-  /** 清空所有数据（用于「重置」功能） */
-  async clearAll(): Promise<void> {
-    await this.init();
-    this.memSessions.clear();
-    this.memProfiles.clear();
-    this.memSettings = null;
-    if (this.memoryFallback || !this.db) {
-      return;
-    }
-    return new Promise((resolve, reject) => {
-      const tx = this.db!.transaction(
-        [STORE_SESSIONS, STORE_PROFILES, STORE_SETTINGS],
-        'readwrite',
-      );
-      tx.objectStore(STORE_SESSIONS).clear();
-      tx.objectStore(STORE_PROFILES).clear();
-      tx.objectStore(STORE_SETTINGS).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  }
-
-  /** 是否在用内存降级（调试用） */
-  isMemoryFallback(): boolean {
-    return this.memoryFallback;
   }
 }
 

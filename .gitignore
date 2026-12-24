@@ -33,6 +33,8 @@ pnpm-debug.log*
 # GitHub Pages 工作树
 .gh-pages/
 
-# 构建产物
+# 构建产物与临时缓存
 tests/*.bundle.mjs
+tests/.nutrition.verify.mjs
 *.tsbuildinfo
+__pycache__/

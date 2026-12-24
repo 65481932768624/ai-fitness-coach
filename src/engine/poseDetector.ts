@@ -142,11 +142,6 @@ export class PoseDetector {
     return this.initialized && this.landmarker !== null;
   }
 
-  /** 当前加载的模型路径 */
-  getModelPath(): string {
-    return this.activeModelPath;
-  }
-
   /**
    * 对一帧视频做姿态识别。
    * @param video 视频元素（需 readyState >= 2）

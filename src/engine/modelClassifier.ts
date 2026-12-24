@@ -183,10 +183,6 @@ function sigmoid(x: number): number {
 export class TinyTemporalClassifier {
   constructor(private readonly weights: TemporalCnnJsonWeights) {}
 
-  getExerciseId(): string {
-    return this.weights.exerciseId;
-  }
-
   /** 前向推理，返回每个标签的概率 [0..1] */
   predictProbs(sequence: Float32Array): Float32Array | null {
     if (sequence.length !== this.weights.seqLen * this.weights.featDim) {
@@ -255,20 +251,11 @@ export function isValidCnnWeights(obj: unknown): obj is TemporalCnnJsonWeights {
   );
 }
 
-/** 可选 ONNX Runtime 推理会话接口（零静态依赖） */
-interface OnnxSessionLike {
-  inputNames: string[];
-  outputNames: string[];
-  run(feeds: Record<string, unknown>): Promise<Record<string, { data: Float32Array }>>;
-}
-
 /**
- * 端侧模型管理器：支持同步注册 JSON 权重、异步按需加载 /models/classifiers/<id>.json
- * 以及可选 ONNX Runtime Web 动态推理。
+ * 端侧模型管理器：支持同步注册 JSON 权重、异步按需加载 /models/classifiers/<id>.json。
  */
 export class FormModelClassifier {
   private cnnModels = new Map<string, TinyTemporalClassifier>();
-  private onnxSessions = new Map<string, { session: OnnxSessionLike; ort: unknown }>();
   private loading = new Set<string>();
 
   /** 同步注册预训练 JSON 权重（测试或内置权重直接注入） */
@@ -282,7 +269,7 @@ export class FormModelClassifier {
 
   /** 是否已就绪可用模型 */
   isReady(exerciseId: string): boolean {
-    return this.cnnModels.has(exerciseId) || this.onnxSessions.has(exerciseId);
+    return this.cnnModels.has(exerciseId);
   }
 
   /**
@@ -316,82 +303,12 @@ export class FormModelClassifier {
     }
   }
 
-  /**
-   * 预留 ONNX Runtime Web 动态加载适配器（仅当用户显式引入 onnxruntime-web 时使用）。
-   */
-  async loadOnnxClassifier(exerciseId: string, onnxUrl: string): Promise<boolean> {
-    try {
-      const modName = 'onnxruntime-web';
-      // 保持动态路径字符串，防止无 onnxruntime-web 时打包失败
-      const ort = (await import(/* @vite-ignore */ modName)) as {
-        InferenceSession: { create(url: string): Promise<OnnxSessionLike> };
-      };
-      const session = await ort.InferenceSession.create(onnxUrl);
-      this.onnxSessions.set(exerciseId, { session, ort });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /** 同步端侧推理（首选 TinyTemporalClassifier，耗时 < 1ms） */
+  /** 同步端侧推理（TinyTemporalClassifier，耗时 < 1ms） */
   evaluateSync(exerciseId: string, sequence: Float32Array): ClassifierEvaluation | null {
     const model = this.cnnModels.get(exerciseId);
     if (!model) {
       return null;
     }
     return model.evaluate(sequence);
-  }
-
-  /** 异步推理（优先 TinyCNN，若有 ONNX 会话可运行 ONNX） */
-  async evaluateAsync(
-    exerciseId: string,
-    sequence: Float32Array,
-  ): Promise<ClassifierEvaluation | null> {
-    const syncRes = this.evaluateSync(exerciseId, sequence);
-    if (syncRes) {
-      return syncRes;
-    }
-    const onnx = this.onnxSessions.get(exerciseId);
-    if (!onnx) {
-      return null;
-    }
-    try {
-      const ort = onnx.ort as {
-        Tensor: new (type: string, data: Float32Array, dims: number[]) => unknown;
-      };
-      const inputName = onnx.session.inputNames[0] ?? 'input';
-      const outputName = onnx.session.outputNames[0] ?? 'output';
-      const tensor = new ort.Tensor('float32', sequence, [1, SEQ_LEN, FEAT_DIM]);
-      const outputs = await onnx.session.run({ [inputName]: tensor });
-      const logits = outputs[outputName]?.data;
-      if (!logits) return null;
-
-      const catalog = EXERCISE_FAULT_LABELS[exerciseId] ?? [];
-      const faults: MlFaultPrediction[] = [];
-      let maxFaultProb = 0;
-      for (let i = 0; i < catalog.length && i < logits.length; i += 1) {
-        const p = sigmoid(logits[i]);
-        if (p > maxFaultProb) maxFaultProb = p;
-        const spec = catalog[i];
-        if (p >= (spec.threshold ?? 0.65)) {
-          faults.push({
-            id: spec.id,
-            label: spec.label,
-            prob: Math.round(p * 1000) / 1000,
-            severity: spec.severity,
-            advice: spec.advice,
-          });
-        }
-      }
-      faults.sort((a, b) => b.prob - a.prob);
-      return {
-        modelType: 'onnx',
-        cleanConfidence: Math.round((1 - maxFaultProb) * 100),
-        faults,
-      };
-    } catch {
-      return null;
-    }
   }
 }

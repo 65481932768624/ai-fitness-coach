@@ -128,16 +128,3 @@ export function removeCustomPlan(id: string): CustomPlan[] {
 export function totalSets(plan: CustomPlan): number {
   return plan.items.reduce((s, it) => s + it.sets, 0);
 }
-
-/** 按部位归组，用于统计展示 */
-export function countByBodyPart(
-  plan: CustomPlan,
-  partOf: (id: string) => string,
-): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const it of plan.items) {
-    const p = partOf(it.exerciseId);
-    out[p] = (out[p] ?? 0) + it.sets;
-  }
-  return out;
-}

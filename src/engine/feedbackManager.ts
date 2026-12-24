@@ -299,11 +299,6 @@ export class FeedbackManager {
     }
   }
 
-  /** 是否启用 */
-  isEnabled(): boolean {
-    return this.enabled;
-  }
-
   /** 设置音量 0-1 */
   setVolume(value: number): void {
     this.volume = Math.min(1, Math.max(0, value));

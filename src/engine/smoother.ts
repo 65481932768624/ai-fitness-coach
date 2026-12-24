@@ -56,11 +56,6 @@ export class LandmarkSmoother {
   reset(): void {
     this.prev = null;
   }
-
-  /** 设置平滑系数 */
-  setAlpha(alpha: number): void {
-    this.alpha = Math.min(1, Math.max(0.05, alpha));
-  }
 }
 
 /* ------------------------------------------------------------------ */

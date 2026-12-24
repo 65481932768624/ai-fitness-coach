@@ -34,15 +34,6 @@ export class TrainingStore {
     return readJSON<SessionSummary[]>(this.storageKey, []);
   }
 
-  /**
-   * 按 id 获取单条记录。
-   * @param id 会话 id
-   */
-  getSession(id: string): SessionSummary | null {
-    const sessions = this.getSessions();
-    return sessions.find((s) => s.sessionId === id) ?? null;
-  }
-
   /** 获取最近一条记录 */
   getLatestSession(): SessionSummary | null {
     const sessions = this.getSessions();
