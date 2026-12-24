@@ -34,7 +34,7 @@ export class CanvasRenderer {
    */
   attach(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: true, desynchronized: true }) ?? canvas.getContext('2d');
   }
 
   /**
@@ -118,66 +118,112 @@ export class CanvasRenderer {
       }
     }
 
-    // 1. 画骨架连线（深墨绿阴影线 + 亮白主线，任何背景下都清晰）
+    // 1. 分组批量绘制骨架连线（把每帧 ~130 次 draw call 压缩为 6 次，显著提升 Android WebView 绘制帧率）
     const baseSize = Math.min(width, height);
-    const lineWidth = Math.max(2.2, baseSize / 260);
+    const lineWidth = Math.max(2.2, baseSize / 210);
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const visibleEdges: Array<[number, number, number, number]> = [];
+    const faintEdges: Array<[number, number, number, number]> = [];
+    const badEdges: Array<[number, number, number, number]> = [];
+
     for (const [i, j] of SKELETON_CONNECTIONS) {
       const p1 = landmarks[i];
       const p2 = landmarks[j];
       if (!p1 || !p2) {
         continue;
       }
-      const visible = p1.visibility >= VISIBILITY_THRESHOLD && p2.visibility >= VISIBILITY_THRESHOLD;
       const x1 = projectX(p1.x);
       const y1 = projectY(p1.y);
       const x2 = projectX(p2.x);
       const y2 = projectY(p2.y);
-      const badEdge = highlight.has(i) && highlight.has(j);
-
-      ctx.lineWidth = lineWidth + 2.5;
-      ctx.strokeStyle = visible ? 'rgba(5, 14, 16, 0.45)' : 'rgba(5, 14, 16, 0.16)';
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-
-      ctx.lineWidth = badEdge ? lineWidth + 1.2 : lineWidth;
-      ctx.strokeStyle = badEdge
-        ? 'rgba(255, 107, 107, 0.96)'
-        : visible
-          ? 'rgba(255, 255, 255, 0.94)'
-          : 'rgba(255, 255, 255, 0.22)';
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      const visible = p1.visibility >= VISIBILITY_THRESHOLD && p2.visibility >= VISIBILITY_THRESHOLD;
+      if (highlight.has(i) && highlight.has(j)) {
+        badEdges.push([x1, y1, x2, y2]);
+      } else if (visible) {
+        visibleEdges.push([x1, y1, x2, y2]);
+      } else {
+        faintEdges.push([x1, y1, x2, y2]);
+      }
     }
 
-    // 2. 画关键点：正常态用青柠，违规关节转红并加光环
-    const radius = Math.max(3.5, baseSize / 165);
+    const strokeBatch = (
+      edges: Array<[number, number, number, number]>,
+      lw: number,
+      style: string,
+    ): void => {
+      if (edges.length === 0) return;
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = style;
+      ctx.beginPath();
+      for (const [x1, y1, x2, y2] of edges) {
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+    };
+
+    // 暗边阴影 + 亮白主线 + 违规红线
+    strokeBatch(faintEdges, lineWidth + 2, 'rgba(5, 14, 16, 0.16)');
+    strokeBatch(faintEdges, lineWidth, 'rgba(255, 255, 255, 0.22)');
+    strokeBatch(visibleEdges, lineWidth + 2.4, 'rgba(5, 14, 16, 0.45)');
+    strokeBatch(visibleEdges, lineWidth, 'rgba(255, 255, 255, 0.94)');
+    strokeBatch(badEdges, lineWidth + 3, 'rgba(5, 14, 16, 0.5)');
+    strokeBatch(badEdges, lineWidth + 1.2, 'rgba(255, 107, 107, 0.96)');
+
+    // 2. 分组批量绘制关键点：正常态用青柠，违规关节转红并加光环
+    const radius = Math.max(3.2, baseSize / 135);
+    const normalPts: Array<[number, number]> = [];
+    const badPts: Array<[number, number]> = [];
     for (let i = 0; i < landmarks.length; i += 1) {
       const p = landmarks[i];
       if (p.visibility < VISIBILITY_THRESHOLD) {
         continue;
       }
-      const cx = projectX(p.x);
-      const cy = projectY(p.y);
-      const isBad = highlight.has(i);
+      const pt: [number, number] = [projectX(p.x), projectY(p.y)];
+      if (highlight.has(i)) {
+        badPts.push(pt);
+      } else {
+        normalPts.push(pt);
+      }
+    }
+
+    if (normalPts.length > 0) {
       ctx.beginPath();
-      ctx.arc(cx, cy, isBad ? radius * 1.75 : radius, 0, Math.PI * 2);
-      ctx.fillStyle = isBad ? '#FF6B6B' : '#C9F26B';
+      for (const [cx, cy] of normalPts) {
+        ctx.moveTo(cx + radius, cy);
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = '#C9F26B';
       ctx.fill();
-      ctx.strokeStyle = isBad ? 'rgba(185, 28, 28, 0.95)' : 'rgba(5, 14, 16, 0.4)';
+      ctx.strokeStyle = 'rgba(5, 14, 16, 0.4)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+
+    if (badPts.length > 0) {
+      const badR = radius * 1.7;
+      ctx.beginPath();
+      for (const [cx, cy] of badPts) {
+        ctx.moveTo(cx + badR, cy);
+        ctx.arc(cx, cy, badR, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = '#FF6B6B';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.95)';
       ctx.lineWidth = 1.4;
       ctx.stroke();
-      if (isBad) {
-        ctx.strokeStyle = 'rgba(255, 107, 107, 0.6)';
-        ctx.lineWidth = Math.max(2, baseSize / 220);
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius * 3.1, 0, Math.PI * 2);
-        ctx.stroke();
+
+      const haloR = radius * 3.0;
+      ctx.beginPath();
+      for (const [cx, cy] of badPts) {
+        ctx.moveTo(cx + haloR, cy);
+        ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
       }
+      ctx.strokeStyle = 'rgba(255, 107, 107, 0.6)';
+      ctx.lineWidth = Math.max(2, baseSize / 200);
+      ctx.stroke();
     }
   }
 

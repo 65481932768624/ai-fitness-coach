@@ -19,6 +19,7 @@ interface FramingGuideOverlayProps {
   visible: boolean;
   framing?: FramingStatus;
   recommendedViewText: string;
+  placementHint?: string;
   readyProgress: number;
   onSkip: () => void;
 }
@@ -27,6 +28,7 @@ export function FramingGuideOverlay({
   visible,
   framing,
   recommendedViewText,
+  placementHint,
   readyProgress,
   onSkip,
 }: FramingGuideOverlayProps): JSX.Element | null {
@@ -38,6 +40,7 @@ export function FramingGuideOverlay({
     { label: '头肩入画', ok: Boolean(framing?.upperBodyOk) },
     { label: '髋部入画', ok: Boolean(framing?.hipsOk) },
     { label: '居中站稳', ok: Boolean(framing?.centeredOk) },
+    { label: '朝向匹配', ok: Boolean(framing?.viewMatched) },
   ];
 
   const isReady = Boolean(framing?.ready);
@@ -57,26 +60,33 @@ export function FramingGuideOverlay({
       </div>
 
       {/* 顶部推荐机位胶囊 */}
-      <div className="relative z-10 mt-10 flex items-center gap-2 rounded-full bg-black/72 px-3.5 py-1.5 text-[11px] text-white backdrop-blur-md">
+      <div className="relative z-10 mt-10 flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-black/75 px-3.5 py-1.5 text-[11px] text-white backdrop-blur-md">
         <Scan size={13} className="text-[#9FE855]" />
-        <span>推荐机位：{recommendedViewText}</span>
+        <span>推荐：{recommendedViewText}</span>
         {framing?.viewLabel ? (
-          <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] text-[#D7F5A6]">
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+              framing.viewMatched
+                ? 'bg-[#9FE855]/25 text-[#D7F5A6]'
+                : 'bg-[#FFC94D]/25 text-[#FDE047]'
+            }`}
+          >
             当前：{framing.viewLabel}
+            {typeof framing.yawDeg === 'number' ? ` (${framing.yawDeg}°)` : ''}
           </span>
         ) : null}
       </div>
 
       {/* 底部实时校准状态卡 */}
-      <div className="pointer-events-auto relative z-10 mb-1 w-full max-w-[340px] rounded-2xl border border-white/15 bg-black/78 p-3.5 text-white backdrop-blur-md">
+      <div className="pointer-events-auto relative z-10 mb-1 w-full max-w-[350px] rounded-2xl border border-white/15 bg-black/80 p-3.5 text-white backdrop-blur-md">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[12px] font-medium">
             {isReady ? (
-              <CheckCircle2 size={14} className="text-[#9FE855]" />
+              <CheckCircle2 size={14} className="shrink-0 text-[#9FE855]" />
             ) : (
-              <Scan size={14} className="text-[#FFC94D]" />
+              <Scan size={14} className="shrink-0 text-[#FFC94D]" />
             )}
-            <span>{framing?.hint ?? '请站到取景框内，露出头部至髋部'}</span>
+            <span>{framing?.hint ?? '请按推荐方向入画，露出头肩至髋部'}</span>
           </div>
           <button
             type="button"
@@ -87,21 +97,25 @@ export function FramingGuideOverlay({
           </button>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+        {placementHint ? (
+          <p className="mt-1.5 text-[10.5px] leading-relaxed text-white/65">{placementHint}</p>
+        ) : null}
+
+        <div className="mt-2.5 grid grid-cols-4 gap-1">
           {checks.map((c) => (
             <div
               key={c.label}
-              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] ${
+              className={`flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] ${
                 c.ok
                   ? 'bg-[#9FE855]/20 text-[#D7F5A6]'
                   : 'bg-white/10 text-white/65'
               }`}
             >
               <CheckCircle2
-                size={11}
-                className={c.ok ? 'text-[#9FE855]' : 'text-white/35'}
+                size={10}
+                className={c.ok ? 'shrink-0 text-[#9FE855]' : 'shrink-0 text-white/35'}
               />
-              <span>{c.label}</span>
+              <span className="truncate">{c.label}</span>
             </div>
           ))}
         </div>

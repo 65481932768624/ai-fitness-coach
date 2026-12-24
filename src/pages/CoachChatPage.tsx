@@ -31,6 +31,7 @@ import {
 } from '../services/coachChat';
 import { kbStats } from '../services/coachRag';
 import { isVisionModelName } from '../engine/llmJudge';
+import { goBackSafely, useBackClose } from '../utils/backStack';
 
 /** 展示用的消息 */
 interface DisplayMessage {
@@ -71,6 +72,16 @@ export function CoachChatPage(): JSX.Element {
 
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  // 离开页面时中止进行中的流式请求，防止卸载后写入状态
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  // 按系统返回键优先关闭设置面板
+  useBackClose(showSettings, () => setShowSettings(false));
 
   // 新消息时滚到底
   useEffect(() => {
@@ -189,27 +200,27 @@ export function CoachChatPage(): JSX.Element {
 
   return (
     <Layout>
-      <div className="mx-auto flex h-[calc(100vh-64px)] max-w-[820px] flex-col px-4">
+      <div className="mx-auto flex h-[calc(100dvh-132px)] max-w-[820px] flex-col px-1 sm:px-4 lg:h-[calc(100dvh-96px)]">
         {/* 顶栏 */}
         <div className="flex items-center justify-between border-b border-line py-3">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => goBackSafely(navigate)}
             className="flex items-center gap-1.5 text-[13px] text-ink-500 transition-colors hover:text-ink-900"
           >
             <ArrowLeft size={15} />
             返回
           </button>
           <div className="flex items-center gap-2 text-[13px]">
-            <Bot size={15} className="text-ink-400" />
-            <span className="text-ink-900">教练问答</span>
+            <Bot size={15} className="text-mint" />
+            <span className="font-bold text-ink-900">AI 教练问答</span>
             {config?.apiKey ? (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700">
+              <span className="rounded-full border border-mint/30 bg-mint/[.12] px-2.5 py-0.5 text-[11px] font-semibold text-mint">
                 {config.model}
               </span>
             ) : (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700">
-                本地模式
+              <span className="rounded-full border border-azure/25 bg-azure/10 px-2.5 py-0.5 text-[11px] font-semibold text-azure">
+                本地知识库
               </span>
             )}
           </div>
@@ -225,16 +236,16 @@ export function CoachChatPage(): JSX.Element {
 
         {/* 设置面板 */}
         {showSettings && (
-          <div className="mt-3 rounded-xl border border-line bg-surface-50 p-4">
+          <div className="card-paper mt-3 p-4">
             <div className="flex items-center justify-between">
-              <p className="text-[13px] font-medium text-ink-900">接入大模型</p>
+              <p className="text-[13px] font-bold text-ink-900">接入大模型</p>
               <button type="button" onClick={() => setShowSettings(false)}>
-                <X size={15} className="text-ink-400" />
+                <X size={15} className="text-ink-400 hover:text-ink-900" />
               </button>
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-ink-500">
               不填也能用，走本地知识库检索。填入后能理解更复杂的问法。
-              Key 只存在你的浏览器里，不上传。
+              Key 只存在你的手机/浏览器里，绝不上传。
             </p>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -243,10 +254,10 @@ export function CoachChatPage(): JSX.Element {
                   key={p.label}
                   type="button"
                   onClick={() => handlePreset(p)}
-                  className={`rounded-lg border px-2.5 py-1 text-[11.5px] transition-colors ${
+                  className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     formUrl === p.baseUrl
-                      ? 'border-ink-900 bg-ink-900 text-white'
-                      : 'border-line bg-white text-ink-600 hover:border-ink-300'
+                      ? 'border-transparent bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                      : 'border-line bg-paper-soft text-ink-600 hover:border-azure/35 hover:text-ink-900'
                   }`}
                 >
                   {p.label}
@@ -261,7 +272,7 @@ export function CoachChatPage(): JSX.Element {
                   value={formUrl}
                   onChange={(e) => setFormUrl(e.target.value)}
                   placeholder="https://api.deepseek.com/v1"
-                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] outline-none focus:border-ink-400"
+                  className="mt-1 w-full rounded-xl border border-line bg-paper-soft px-3 py-2 text-[12.5px] text-ink-900 outline-none focus:border-azure"
                 />
               </label>
               <label className="block">
@@ -270,7 +281,7 @@ export function CoachChatPage(): JSX.Element {
                   value={formModel}
                   onChange={(e) => setFormModel(e.target.value)}
                   placeholder="deepseek-chat"
-                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] outline-none focus:border-ink-400"
+                  className="mt-1 w-full rounded-xl border border-line bg-paper-soft px-3 py-2 text-[12.5px] text-ink-900 outline-none focus:border-azure"
                 />
               </label>
               <label className="block">
@@ -280,7 +291,7 @@ export function CoachChatPage(): JSX.Element {
                   onChange={(e) => setFormKey(e.target.value)}
                   type="password"
                   placeholder="sk-..."
-                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-[12.5px] outline-none focus:border-ink-400"
+                  className="mt-1 w-full rounded-xl border border-line bg-paper-soft px-3 py-2 text-[12.5px] text-ink-900 outline-none focus:border-azure"
                 />
               </label>
               <label className="flex items-center gap-2 pt-1 text-[12px] text-ink-700">
@@ -288,7 +299,7 @@ export function CoachChatPage(): JSX.Element {
                   type="checkbox"
                   checked={formVision}
                   onChange={(e) => setFormVision(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-line accent-ink-900"
+                  className="h-3.5 w-3.5 rounded border-line accent-mint"
                 />
                 <span>训练时启用 VLM 视觉关键帧纠错（需模型支持图片输入，如 Qwen-VL / GLM-4V）</span>
               </label>
@@ -298,7 +309,7 @@ export function CoachChatPage(): JSX.Element {
               <button
                 type="button"
                 onClick={handleSaveConfig}
-                className="flex items-center gap-1.5 rounded-lg bg-ink-900 px-3 py-1.5 text-[12.5px] text-white"
+                className="flex items-center gap-1.5 rounded-xl bg-aero-cta px-3.5 py-1.5 text-[12.5px] font-semibold text-[#0A1B2E] shadow-soft"
               >
                 <Check size={13} />
                 保存
@@ -307,7 +318,7 @@ export function CoachChatPage(): JSX.Element {
                 <button
                   type="button"
                   onClick={handleClearConfig}
-                  className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-ink-600"
+                  className="flex items-center gap-1.5 rounded-xl border border-line px-3 py-1.5 text-[12.5px] text-ink-600 hover:text-ink-900"
                 >
                   <Trash2 size={13} />
                   清除
@@ -324,13 +335,12 @@ export function CoachChatPage(): JSX.Element {
         <div ref={listRef} className="no-scrollbar flex-1 overflow-y-auto py-4">
           {messages.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-100">
-                <MessageCircle size={20} className="text-ink-400" />
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-aero-cta text-[#0A1B2E] shadow-glow">
+                <MessageCircle size={22} />
               </div>
-              <p className="mt-4 text-[15px] font-medium text-ink-900">问点什么</p>
+              <p className="mt-4 text-[16px] font-bold text-ink-900">随时问你的 AI 健身与体态教练</p>
               <p className="mt-1.5 max-w-[380px] text-[12.5px] leading-relaxed text-ink-500">
-                基于 {stats.chunks} 个知识块回答，涵盖 155 个动作的要领、错误、规则，
-                以及 63 类身体状况的禁忌。
+                内置 {stats.chunks} 个运动医学知识块，涵盖 33 个精校实训动作及 149 项教学要领、常见错误与 63 类禁忌。
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
@@ -338,7 +348,7 @@ export function CoachChatPage(): JSX.Element {
                     key={s}
                     type="button"
                     onClick={() => void send(s)}
-                    className="rounded-full border border-line bg-white px-3 py-1.5 text-[12px] text-ink-600 transition-colors hover:border-ink-300 hover:text-ink-900"
+                    className="rounded-full border border-slate-900/[.07] bg-white px-3.5 py-1.5 text-[12px] font-medium text-ink-700 shadow-soft transition-colors hover:border-azure/40 hover:text-azure"
                   >
                     {s}
                   </button>
@@ -353,10 +363,10 @@ export function CoachChatPage(): JSX.Element {
               className={`mb-4 flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed ${
+                className={`max-w-[86%] rounded-2xl px-4 py-2.5 text-[13.5px] leading-relaxed ${
                   m.role === 'user'
-                    ? 'bg-ink-900 text-white'
-                    : 'border border-line bg-white text-ink-800'
+                    ? 'bg-aero-cta font-medium text-[#0A1B2E] shadow-soft'
+                    : 'border border-slate-900/[.06] bg-white text-ink-800 shadow-soft'
                 }`}
               >
                 <p className="whitespace-pre-wrap">{m.content || (busy ? '…' : '')}</p>
@@ -377,7 +387,7 @@ export function CoachChatPage(): JSX.Element {
           ))}
 
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-400/35 bg-amber-50 px-3 py-2">
               <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" />
               <p className="text-[11.5px] leading-relaxed text-amber-800">{error}</p>
             </div>
@@ -398,13 +408,13 @@ export function CoachChatPage(): JSX.Element {
               }}
               rows={1}
               placeholder="问动作要领、常见错误、身体状况能不能练…"
-              className="max-h-32 flex-1 resize-none rounded-xl border border-line bg-white px-3 py-2.5 text-[13px] outline-none focus:border-ink-400"
+              className="max-h-32 flex-1 resize-none rounded-2xl border border-slate-900/[.08] bg-white px-3.5 py-2.5 text-[13px] text-ink-900 shadow-soft outline-none placeholder:text-ink-400 focus:border-azure/50"
             />
             <button
               type="button"
               onClick={() => void send(input)}
               disabled={busy || !input.trim()}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-ink-900 text-white disabled:opacity-30"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-aero-cta text-[#0A1B2E] shadow-glow transition active:scale-95 disabled:opacity-35"
             >
               {busy ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
             </button>
@@ -413,10 +423,10 @@ export function CoachChatPage(): JSX.Element {
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="mt-2 flex items-center gap-1 text-[11px] text-ink-400 transition-colors hover:text-ink-600"
+              className="mt-2 flex items-center gap-1 text-[11px] text-ink-400 transition-colors hover:text-azure"
             >
               <Key size={11} />
-              接入大模型可获得更好的回答
+              接入大模型可获得更深入的个性化答疑
             </button>
           )}
         </div>

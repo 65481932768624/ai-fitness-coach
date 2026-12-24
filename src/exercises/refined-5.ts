@@ -143,20 +143,22 @@ const PULLDOWN_RULES: JointRule[] = [
     messageHigh: '肘别锁死，留一点微屈护关节',
     severity: 'warn',
     weight: 20,
-    activePhases: ['top'],
+    activePhases: ['moving', 'top'],
     activeDirection: 'up',
+    requireStallMs: 400,
   },
   {
     id: 'elbow-contraction',
     label: '下拉幅度',
     triple: TRIPLES.LEFT_ELBOW,
-    targetRange: [65, 95],
+    targetRange: [50, 95],
     messageLow: '拉太低了，肘部别过度屈，到上胸就够',
     messageHigh: '没拉到上胸，手肘再往下往后收',
     severity: 'error',
     weight: 35,
-    activePhases: ['bottom'],
+    activePhases: ['moving', 'bottom'],
     activeDirection: 'down',
+    requireStallMs: 400,
     tempo: { maxMs: 1200, message: '下拉太快了，用背带动，两秒下到胸口' },
   },
   {
@@ -287,7 +289,7 @@ const SQUAT_RULES: JointRule[] = [
     messageHigh: '膝盖外展过多，收回到脚尖方向',
     severity: 'error',
     weight: 25,
-    activePhases: ['bottom'],
+    activePhases: ['lowering', 'bottom'],
   },
   {
     id: 'knee-symmetry',
@@ -382,7 +384,7 @@ const LATERAL_RAISE_RULES: JointRule[] = [
      * - 下限 150°：低于 150° 说明肘弯太多（实测最低 160.4，留 10° 余量）
      * - 上限 180°：完全不锁死才不报，实际等于「只在真的锁死时提醒」
      */
-    targetRange: [150, 180],
+    targetRange: [130, 180],
     messageLow: '肘弯太多了，保持微屈固定住',
     messageHigh: '肘伸太直了，留一点角度别锁死',
     severity: 'warn',
@@ -498,12 +500,12 @@ const BENCHPRESS_RULES: JointRule[] = [
     id: 'shoulder-angle',
     label: '大臂夹角',
     triple: TRIPLES.LEFT_ARM_TORSO,
-    targetRange: [38, 98],
+    targetRange: [25, 98],
     messageLow: '肘收太紧了，稍微打开一点，不然前臂使不上力',
     messageHigh: '大臂摊太开，肩关节压力大，收到约 60°',
     severity: 'error',
     weight: 25,
-    activePhases: ['bottom'],
+    activePhases: ['lowering', 'bottom'],
   },
   {
     id: 'bench-symmetry',

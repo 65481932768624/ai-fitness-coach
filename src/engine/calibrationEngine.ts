@@ -56,8 +56,13 @@ export interface MetricObservation {
   p90: number;
 }
 
+/** 当前校准档案版本号（升级时自动忽略旧版可能被过渡帧污染的历史档案） */
+export const CALIBRATION_PROFILE_VERSION = 2;
+
 /** 一个动作的校准结果 */
 export interface CalibrationProfile {
+  /** 档案 schema 版本 */
+  version?: number;
   /** 动作 id */
   exerciseId: string;
   /** 检测侧 */
@@ -99,14 +104,39 @@ const DEFAULT_MAX_TIGHTEN = 0.7;
  * - scapula：肩胛稳定
  * - lumbar / spine：腰椎
  */
-const SAFETY_KEYWORDS = ['align', 'lean', 'drift', 'scapula', 'lumbar', 'spine', 'valgus'];
+const SAFETY_KEYWORDS = [
+  'align',
+  'lean',
+  'drift',
+  'scapula',
+  'lumbar',
+  'spine',
+  'valgus',
+  'stable',
+  'upright',
+  'anchor',
+  'body-line',
+  'flat-back',
+  'symmetry',
+  'lock',
+  'flare',
+  'fixed',
+  'hold',
+  'control',
+  'torso-press',
+  'shoulder-angle',
+  'arm-angle',
+  'elbow-height',
+  'arm-straight',
+  'rear-height',
+];
 
 /**
  * 判断一条规则是否属于「幅度类」，可以参与校准。
  *
  * 只有同时满足才可校准：
- * 1. 不是安全类关键词
- * 2. 指标是角度或距离（有明确的「幅度」语义）
+ * 1. 不是安全/姿态稳定类关键词
+ * 2. 指标是角度（含默认省略 metric 的 angle 规则）或距离
  */
 export function isCalibratable(rule: JointRule, extraSafetyIds?: string[]): boolean {
   if (extraSafetyIds?.includes(rule.id)) {
@@ -116,7 +146,8 @@ export function isCalibratable(rule: JointRule, extraSafetyIds?: string[]): bool
   if (SAFETY_KEYWORDS.some((k) => lower.includes(k))) {
     return false;
   }
-  return rule.metric === 'angle' || rule.metric === 'vAngle' || rule.metric === 'hDist' || rule.metric === 'vDist';
+  const metric = rule.metric ?? 'angle';
+  return metric === 'angle' || metric === 'vAngle' || metric === 'hDist' || metric === 'vDist';
 }
 
 /**
@@ -215,6 +246,7 @@ export class CalibrationEngine {
       };
     }
     return {
+      version: CALIBRATION_PROFILE_VERSION,
       exerciseId,
       side,
       calibratedAt: Date.now(),
@@ -285,8 +317,12 @@ export function applyCalibration(
       newLow = low - widen;
     }
 
-    // 用户上限比规则上限更低（活动度受限）→ 收紧上限，但不低于 maxTighten
-    if (userHigh < high) {
+    // 用户屈曲受限（如大臂围度粗导致顶峰最小角仍略高于上限）→ 有界适度放宽上限
+    if (userLow > high) {
+      const widenHi = Math.min(userLow - high, span * (maxWiden - 1));
+      newHigh = high + widenHi;
+    } else if (userHigh < high) {
+      // 用户上限比规则上限更低（活动度受限）→ 收紧上限，但不低于 maxTighten
       const tighten = Math.min(high - userHigh, span * (1 - maxTighten));
       newHigh = high - tighten;
     }

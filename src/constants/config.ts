@@ -38,17 +38,9 @@ export const TARGET_FPS = 30;
 /** 目标帧间隔（ms） */
 export const TARGET_FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
 
-/** 站点部署根路径（GitHub Pages 子路径时自动带前缀，如 /ai-fitness-coach/） */
+/** 站点部署根路径（本地 APK 或子路径部署时自动带前缀） */
 const BASE_URL: string =
   (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-
-/** 静态资源目录（public/media 下的实拍图，跟随部署子路径） */
-export const MEDIA_BASE = `${BASE_URL}media/`;
-
-/** 拼一张实拍图的地址，例如 media('hero-field.jpg') */
-export function media(file: string): string {
-  return `${MEDIA_BASE}${file}`;
-}
 
 /** 默认模型路径（本地优先，跟随部署子路径） */
 export const LOCAL_MODEL_PATH = `${BASE_URL}models/pose_landmarker_lite.task`;
@@ -64,16 +56,15 @@ export const CDN_MODEL_PATH =
 export const CDN_FULL_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-/** MediaPipe WASM 默认目录（Brotli 压缩 2.0MB，支持原生流式编译与 GPU 加速） */
-export const MEDIAPIPE_WASM_ROOT =
-  'https://testingcf.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+/** MediaPipe WASM 默认目录（优先本地打包离线资源，0 网络延迟，原生 APK 断网秒开） */
+export const MEDIAPIPE_WASM_ROOT = `${BASE_URL}mediapipe`;
 
-/** MediaPipe WASM 备用镜像列表（按优先级自动回退，含同源兜底） */
+/** MediaPipe WASM 节点列表（本地离线优先，缺失时自动回退国内高速镜像，版本与打包 0.10.35 一致） */
 export const MEDIAPIPE_WASM_MIRRORS = [
-  'https://testingcf.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
-  'https://gcore.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm',
   `${BASE_URL}mediapipe`,
+  'https://testingcf.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',
+  'https://gcore.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',
+  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',
 ] as const;
 
 /** 国内高速镜像的轻量姿态模型（Brotli 压缩 4.9MB） */

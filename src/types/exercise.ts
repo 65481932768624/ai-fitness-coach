@@ -244,9 +244,11 @@ export interface JointRule {
 
 /** 阶段判定条件 */
 export interface PhaseCondition {
-  /** 用于判定的三点 */
-  triple: JointTriple;
-  /** 要求角度落在该区间内 */
+  /** 用于判定的三点（或两点，如双膝间距） */
+  triple: JointPoints;
+  /** 判定度量方式：默认 'angle'；'kneeSpreadRatio' 为双膝间距/髋宽百分比（髋外展/内收专用） */
+  metric?: 'angle' | 'kneeSpreadRatio';
+  /** 要求角度/比值落在该区间内 */
   range: [number, number];
 }
 
@@ -346,6 +348,9 @@ export interface ExerciseConfig {
   scoring: ScoringConfig;
 }
 
+/** 单次动作往返行程状态：静止起始位 / 去程发力 / 到达目标顶峰 / 回程还原 */
+export type RepTripPhase = 'idle' | 'approaching' | 'peak' | 'returning';
+
 /** 计数状态机对外输出状态 */
 export interface RepCounterState {
   /** 当前阶段 */
@@ -356,4 +361,8 @@ export interface RepCounterState {
   repCount: number;
   /** 本帧是否刚完成一个 rep */
   repJustCompleted: boolean;
+  /** 本次动作的往返行程（精准区分上升/下蹲去程 vs 下落/起身回程） */
+  trip?: RepTripPhase;
+  /** 主计数指标的实时抗抖动趋势方向 */
+  motionDirection?: 'up' | 'down' | 'flat';
 }

@@ -12,6 +12,7 @@ import { Layout } from '../components/Layout';
 import { EXERCISE_LIST } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 import { HOT_SEARCH_KEYWORDS, matchExerciseKeyword } from '../utils/exerciseSearch';
+import { goBackSafely } from '../utils/backStack';
 
 export function SearchPage(): JSX.Element {
   const navigate = useNavigate();
@@ -52,7 +53,7 @@ export function SearchPage(): JSX.Element {
         <div className="flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => goBackSafely(navigate, '/exercises')}
             aria-label="返回上一页"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-paper-pure text-ink-600 transition hover:border-ink-300 hover:text-ink-900"
           >
@@ -108,8 +109,8 @@ export function SearchPage(): JSX.Element {
                 onClick={() => setQuery(active ? '' : kw)}
                 className={`rounded-full px-3 py-1 text-[12px] transition ${
                   active
-                    ? 'bg-deep font-medium text-white'
-                    : 'border border-line bg-paper-pure text-ink-600 hover:border-ink-300 hover:text-ink-900'
+                    ? 'bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                    : 'border border-line bg-paper-pure text-ink-600 hover:border-azure/35 hover:text-ink-900'
                 }`}
               >
                 {kw}

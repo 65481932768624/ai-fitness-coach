@@ -176,6 +176,20 @@ export async function askCoach(
     return { answer: fallback, hits: [] };
   }
 
+  // 原生 APK 严格执行端侧零上传原则：仅使用本地动作库检索回答，不向云端发送对话内容
+  const isNativeApk =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+  if (isNativeApk) {
+    const localAnswer = hits
+      .slice(0, 3)
+      .map((h) => `• ${h.chunk.exerciseName}：${h.chunk.text.trim().slice(0, 140)}`)
+      .join('\n');
+    const offlineReply = `当前处于离线端侧保护模式，以下为你整理本地动作库要点：\n${localAnswer}`;
+    onDelta?.(offlineReply);
+    return { answer: offlineReply, hits };
+  }
+
   // 3. 调用大模型
   const url = config.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const res = await fetch(url, {

@@ -182,6 +182,14 @@ export async function judgeRep(
   cfg: JudgeConfig,
   keyframeDataUrl?: string | null,
 ): Promise<JudgeResult | null> {
+  // 原生 APK 严格执行端侧零上传原则：不向任何云端接口发送动作数据或摄像头关键帧
+  const isNativeApk =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+  if (isNativeApk) {
+    return null;
+  }
+
   const url = cfg.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const rubric = EXERCISE_VISION_RUBRICS[rep.exerciseId];
   const repText = serializeRep(rep, focus) + (rubric ? `\n视觉核查重点：${rubric}` : '');

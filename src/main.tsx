@@ -56,7 +56,10 @@ ReactDOM.createRoot(rootElement).render(
  * - 不主动 skipWaiting 打断训练：新版本在下次打开时生效
  */
 const viteEnv = (import.meta as unknown as { env?: { PROD?: boolean; BASE_URL?: string } }).env;
-if ('serviceWorker' in navigator && viteEnv?.PROD) {
+const isNativeApk = Boolean(
+  (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+);
+if ('serviceWorker' in navigator && viteEnv?.PROD && !isNativeApk) {
   window.addEventListener('load', () => {
     const base = viteEnv.BASE_URL || '/';
     navigator.serviceWorker

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">态界 FormEdge</string>
+    <string name="title_activity_main">态界 FormEdge</string>
+    <string name="package_name">com.formedge.fitness</string>
+    <string name="custom_url_scheme">com.formedge.fitness</string>
+</resources>

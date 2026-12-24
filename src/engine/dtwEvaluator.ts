@@ -254,7 +254,8 @@ function buildPulldownTemplate(): Float32Array {
     const w = blankWorld();
     const lean = deg2rad(8 + p * 4); // 轻微稳定后仰 8°→12°
     const torsoLen = 0.5;
-    const abduct = deg2rad(158 - p * 108); // 大臂从上举 158° 下拉到 50°
+    const abductDeg = 158 - p * 108; // 大臂从上举 158° 下拉到 50°
+    const abduct = deg2rad(abductDeg);
     const elbowDeg = 165 - p * 90; // 165° → 75°
     const upperLen = 0.28;
     const foreLen = 0.26;
@@ -274,8 +275,8 @@ function buildPulldownTemplate(): Float32Array {
       const ez = sz - 0.02;
       setPt(w, side === -1 ? LM.LEFT_ELBOW : LM.RIGHT_ELBOW, ex, ey, ez);
 
-      // 小臂下拉时趋近垂直向下/微斜向杠
-      const foreAng = deg2rad(180 - abduct - (180 - elbowDeg));
+      // 小臂下拉时趋近垂直向下/微斜向杠（统一使用角度制后再转弧度）
+      const foreAng = deg2rad(180 - abductDeg - (180 - elbowDeg));
       const wx = ex + side * Math.sin(foreAng) * foreLen * 0.35;
       const wy = ey - foreLen * (0.9 - p * 0.08);
       const wz = ez - 0.04;
@@ -294,6 +295,22 @@ function makeUniformWeights(overrides: Record<number, number>): Float32Array {
   return w;
 }
 
+/**
+ * 生成 forward 轴翻转后的 MediaPipe 手性副本：
+ * 内置运动学模板按 LEFT=-x 构建，导致 buildBodyFrame 的 forward=+z（与真机 MediaPipe LEFT=+x 的 forward=-z 差 180°）。
+ * 翻转 [0..35] 中每根骨骼的 forward 分量（下标 i*3+2）即可同时兼容真机 3D 坐标与镜像合成单测。
+ */
+function flipTemplateForward(tmpl: Float32Array): Float32Array {
+  const copy = new Float32Array(tmpl);
+  for (let t = 0; t < SEQ_LEN; t += 1) {
+    const base = t * FEAT_DIM;
+    for (let b = 0; b < 12; b += 1) {
+      copy[base + b * 3 + 2] = -copy[base + b * 3 + 2];
+    }
+  }
+  return copy;
+}
+
 function buildTemplateList(exerciseId: string, kinematicFallback: Float32Array): Float32Array[] {
   const realList = REAL_5_DTW_TEMPLATES[exerciseId];
   const out: Float32Array[] = [];
@@ -304,6 +321,7 @@ function buildTemplateList(exerciseId: string, kinematicFallback: Float32Array):
       }
     }
   }
+  out.push(flipTemplateForward(kinematicFallback));
   out.push(kinematicFallback);
   return out;
 }

@@ -14,16 +14,7 @@ import { createEmptyPoseResult } from '../types/pose';
 let preferredWasmRoot: string | null = null;
 
 function getOrderedWasmRoots(): string[] {
-  const isLocal =
-    typeof location !== 'undefined' &&
-    (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
-
   const list: string[] = [...MEDIAPIPE_WASM_MIRRORS];
-  if (isLocal) {
-    // 本地开发/预览优先用同源 /mediapipe
-    const localRoot = list[list.length - 1];
-    return [localRoot, ...list.slice(0, -1)];
-  }
   if (preferredWasmRoot && list.includes(preferredWasmRoot)) {
     return [preferredWasmRoot, ...list.filter((r) => r !== preferredWasmRoot)];
   }
@@ -51,6 +42,7 @@ export class PoseDetector {
   private lastTimestampMs = -1;
   private initialized = false;
   private activeModelPath = '';
+  private initSeq = 0;
 
   /**
    * 初始化检测器（加载 WASM + 模型，保持原生 GPU delegate 确保手机端 30fps 流畅度）。
@@ -65,35 +57,67 @@ export class PoseDetector {
       this.close();
     }
 
-    const roots = getOrderedWasmRoots();
+    const mySeq = ++this.initSeq;
+    const isNativeApk =
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
+    const roots = isNativeApk ? [MEDIAPIPE_WASM_ROOT] : getOrderedWasmRoots();
     let lastErr: unknown = null;
 
     for (const root of roots) {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(root);
-        this.landmarker = await withTimeout(
-          PoseLandmarker.createFromOptions(vision, {
+      for (const delegate of ['GPU', 'CPU'] as const) {
+        if (mySeq !== this.initSeq) {
+          return;
+        }
+        try {
+          const vision = await FilesetResolver.forVisionTasks(root);
+          const pending = PoseLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: modelPath,
-              delegate: 'GPU',
+              delegate,
             },
             runningMode: 'VIDEO',
             numPoses,
-            minPoseDetectionConfidence: 0.5,
-            minPosePresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
+            minPoseDetectionConfidence: 0.45,
+            minPosePresenceConfidence: 0.45,
+            minTrackingConfidence: 0.4,
             outputSegmentationMasks: false,
-          }),
-          12000,
-          `PoseLandmarker(${root})`,
-        );
-        preferredWasmRoot = root;
-        this.initialized = true;
-        this.activeModelPath = modelPath;
-        return;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[PoseDetector] WASM 节点 ${root} 初始化失败，尝试下一节点`, err);
+          });
+          // 若超时或已 close 后才 resolve，立即释放迟到的 WebGL/WASM 实例防泄漏
+          pending.then(
+            (late) => {
+              if (mySeq !== this.initSeq || this.landmarker !== late) {
+                try {
+                  late.close();
+                } catch {
+                  // 忽略重复释放
+                }
+              }
+            },
+            () => undefined,
+          );
+          const created = await withTimeout(
+            pending,
+            12000,
+            `PoseLandmarker(${root},${delegate})`,
+          );
+          if (mySeq !== this.initSeq) {
+            try {
+              created.close();
+            } catch {
+              // 忽略
+            }
+            return;
+          }
+          this.landmarker = created;
+          preferredWasmRoot = root;
+          this.initialized = true;
+          this.activeModelPath = modelPath;
+          return;
+        } catch (err) {
+          lastErr = err;
+          console.warn(`[PoseDetector] ${root} (${delegate}) 初始化失败，尝试回退`, err);
+        }
       }
     }
 
@@ -168,6 +192,7 @@ export class PoseDetector {
 
   /** 释放 WebGL 与 WASM 资源（防止跨页面残留导致手机端视频帧冻结） */
   close(): void {
+    this.initSeq += 1;
     try {
       this.landmarker?.close();
     } catch (error) {

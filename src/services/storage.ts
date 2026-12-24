@@ -232,6 +232,22 @@ class Storage {
     });
   }
 
+  /** 删除指定动作的校准档案（用于点击「恢复标准」时同步清理 IndexedDB 旧档） */
+  async deleteProfile(exerciseId: string, side: 'left' | 'right'): Promise<void> {
+    await this.init();
+    const key = `${exerciseId}:${side}`;
+    if (this.memoryFallback || !this.db) {
+      this.memProfiles.delete(key);
+      return;
+    }
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction(STORE_PROFILES, 'readwrite');
+      tx.objectStore(STORE_PROFILES).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   /** 保存用户偏好 */
   async saveSettings(settings: UserSettings): Promise<void> {
     await this.init();

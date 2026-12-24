@@ -11,7 +11,45 @@ import { ConfidenceGate } from '../src/engine/confidenceGate';
 import { RepCounter } from '../src/engine/repCounter';
 import { RuleEngine } from '../src/engine/ruleEngine';
 import { ScoringEngine } from '../src/engine/scoringEngine';
-import { squatConfig } from '../src/exercises/squat';
+import { TRIPLES } from '../src/constants/landmarks';
+import type { ExerciseConfig } from '../src/types/exercise';
+
+const squatConfig: ExerciseConfig = {
+  id: 'squat' as ExerciseConfig['id'],
+  name: '测试深蹲',
+  nameEn: 'Test Squat',
+  bodyPart: 'legs',
+  difficulty: 1,
+  supported: true,
+  icon: 'squat',
+  description: '集成测试深蹲夹具',
+  tips: ['侧面拍摄'],
+  mode: 'reps',
+  rules: [
+    {
+      id: 'knee-depth',
+      label: '下蹲深度',
+      triple: TRIPLES.LEFT_KNEE,
+      targetRange: [70, 100],
+      messageLow: '蹲得太低了，注意膝盖',
+      messageHigh: '再蹲深一点，大腿到水平',
+      severity: 'error',
+      weight: 40,
+      activePhases: ['bottom'],
+    },
+  ],
+  repCounter: {
+    phases: [
+      { phase: 'standing', label: '站立', condition: { triple: TRIPLES.LEFT_KNEE, range: [155, 180] } },
+      { phase: 'descending', label: '下蹲中', condition: { triple: TRIPLES.LEFT_KNEE, range: [110, 155] } },
+      { phase: 'bottom', label: '底部', condition: { triple: TRIPLES.LEFT_KNEE, range: [0, 110] } },
+    ],
+    completePhase: 'standing',
+    requiredIntermediatePhase: 'bottom',
+    minRepIntervalMs: 800,
+  },
+  scoring: { baseScore: 100, errorPenalty: 12, warnPenalty: 6, minScore: 0 },
+};
 import { calcJointAngle } from '../src/engine/angleCalculator';
 import { PASS_SCORE } from '../src/constants/config';
 import type { Landmark } from '../src/types/pose';

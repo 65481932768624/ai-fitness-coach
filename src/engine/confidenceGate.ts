@@ -25,12 +25,13 @@ export class ConfidenceGate {
    * @param triple 三点索引
    */
   isTripleValid(landmarks: Landmark[], triple: JointPoints): boolean {
+    const needCount = 'c' in triple ? 3 : 2;
     const points = [
       landmarks[triple.a],
       landmarks[triple.b],
       'c' in triple ? landmarks[triple.c] : null,
     ].filter((p): p is Landmark => p !== null && p !== undefined);
-    if (points.length < 2) {
+    if (points.length < needCount) {
       return false;
     }
     return points.every((p) => p.visibility >= this.threshold);

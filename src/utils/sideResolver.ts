@@ -24,6 +24,11 @@ const PAIRED = [
   LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE,
 ] as const;
 
+const PAIRED_UPPER = [LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST] as const;
+const PAIRED_LOWER = [LM.LEFT_HIP, LM.LEFT_KNEE, LM.LEFT_ANKLE] as const;
+
+export type SideFocus = 'all' | 'upper' | 'lower';
+
 /**
  * 关键点索引镜像：左侧（奇数）→ 右侧（偶数），反之亦然。
  * 面部 0—10 无成对关系，原样返回。
@@ -50,11 +55,15 @@ export function tripleForSide<T extends JointPoints>(triple: T, side: ResolvedSi
 }
 
 /** 两侧可见度得分 */
-export function sideScores(landmarks: Landmark[]): { left: number; right: number } {
+export function sideScores(
+  landmarks: Landmark[],
+  focus: SideFocus = 'all',
+): { left: number; right: number } {
+  const list = focus === 'upper' ? PAIRED_UPPER : focus === 'lower' ? PAIRED_LOWER : PAIRED;
   let left = 0;
   let right = 0;
   let n = 0;
-  for (const idx of PAIRED) {
+  for (const idx of list) {
     const l = landmarks[idx];
     const r = landmarks[mirrorIndex(idx)];
     if (!l || !r) {
@@ -90,8 +99,8 @@ export class SideSelector {
    * 根据本帧可见度更新并返回选边。
    * @param landmarks 平滑后关键点
    */
-  resolve(landmarks: Landmark[]): ResolvedSide {
-    const { left, right } = sideScores(landmarks);
+  resolve(landmarks: Landmark[], focus: SideFocus = 'all'): ResolvedSide {
+    const { left, right } = sideScores(landmarks, focus);
     if (left === 0 && right === 0) {
       return this.current;
     }

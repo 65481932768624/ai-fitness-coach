@@ -9,12 +9,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat, Volume2, Wrench, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Download, Gauge, Repeat, Timer, Volume2, Wrench, XCircle } from 'lucide-react';
 import { CameraView } from '../components/CameraView';
 import { ControlBar } from '../components/ControlBar';
 import { FeedbackBar } from '../components/FeedbackBar';
 import { FramingGuideOverlay } from '../components/FramingGuideOverlay';
 import { Layout } from '../components/Layout';
+import { RestTimerDrawer } from '../components/RestTimerDrawer';
 import { StatusBanner, type StatusBannerKind } from '../components/StatusBanner';
 import { TrainingHUD } from '../components/TrainingHUD';
 import { getExercise, isExerciseId } from '../exercises';
@@ -29,8 +30,14 @@ import {
   unlockGlobalAudio,
 } from '../engine/audioCuePlayer';
 import { PRIORITY_FIVE_IDS } from '../engine/featureExtractor';
+import {
+  PRIORITY_ADAPTATION_SPECS,
+  supportsPersonalRomCalibration,
+} from '../engine/bodyAdaptation';
 import { makeSessionId, storage } from '../services/storage';
+import { wellnessStore } from '../store/wellnessStore';
 import { useSpeech } from '../hooks/useSpeech';
+import { getCameraGuideMeta } from '../utils/cameraGuide';
 import { formatDuration, formatPercent } from '../utils/format';
 import { acquireScreenWakeLock } from '../utils/mobileFeedback';
 
@@ -53,8 +60,10 @@ export function LiveTrainingPage(): JSX.Element {
   const camera = useCamera();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [engineStarting, setEngineStarting] = useState<boolean>(false);
-  /** 动作要领播报间隔（秒），可在训练中调整 */
-  const [cueInterval, setCueInterval] = useState<number>(8);
+  /** 动作要领播报间隔（秒）：默认 0（仅精准播报纠错提示音，不念要领） */
+  const [cueInterval, setCueInterval] = useState<number>(0);
+  const [restOpen, setRestOpen] = useState<boolean>(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState<boolean>(false);
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   // 已累计的运行时长 + 本次运行的起点（暂停时冻结，避免计时器把暂停时间算进去）
   const elapsedBaseRef = useRef<number>(0);
@@ -81,7 +90,11 @@ export function LiveTrainingPage(): JSX.Element {
   const [framingDismissed, setFramingDismissed] = useState<boolean>(false);
   const [framingProgress, setFramingProgress] = useState<number>(0);
   const framingReadySinceRef = useRef<number | null>(null);
-  const [stickyAlert, setStickyAlert] = useState<{ label: string; message: string } | null>(null);
+  const [stickyAlert, setStickyAlert] = useState<{
+    ruleId: string;
+    label: string;
+    message: string;
+  } | null>(null);
   const stickyAlertTimerRef = useRef<number | null>(null);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => isGlobalAudioUnlocked());
   const isCoreFive = Boolean(config && PRIORITY_FIVE_IDS.has(config.id));
@@ -118,6 +131,7 @@ export function LiveTrainingPage(): JSX.Element {
   }, [camera.ready]);
 
   // 开练前 3 秒取景框自动就绪计时（连续 1.2s 达标自动放行并播报）
+  const isFramingReady = Boolean(engine.snapshot.framing?.ready);
   useEffect(() => {
     if (framingDismissed || !engine.isRunning || !engine.isReady) {
       return;
@@ -126,39 +140,64 @@ export function LiveTrainingPage(): JSX.Element {
       setFramingDismissed(true);
       return;
     }
-    if (engine.snapshot.framing?.ready) {
-      const now = performance.now();
-      if (framingReadySinceRef.current === null) {
-        framingReadySinceRef.current = now;
-      }
-      const progress = Math.min(1, (now - framingReadySinceRef.current) / 1200);
+    if (!isFramingReady) {
+      framingReadySinceRef.current = null;
+      setFramingProgress(0);
+      return;
+    }
+    if (framingReadySinceRef.current === null) {
+      framingReadySinceRef.current = performance.now();
+    }
+    const tick = () => {
+      if (framingReadySinceRef.current === null) return;
+      const progress = Math.min(1, (performance.now() - framingReadySinceRef.current) / 1200);
       setFramingProgress(progress);
       if (progress >= 1) {
         setFramingDismissed(true);
         engine.engineRef.current?.announceFramingReady();
       }
-    } else {
-      framingReadySinceRef.current = null;
-      setFramingProgress(0);
-    }
+    };
+    tick();
+    const timer = window.setInterval(tick, 100);
+    return () => window.clearInterval(timer);
   }, [
     framingDismissed,
     engine.isRunning,
     engine.isReady,
-    engine.snapshot.framing?.ready,
+    isFramingReady,
     engine.snapshot.repCount,
     engine.engineRef,
   ]);
 
-  // 路演高对比度核心预警条（耸肩 / 摇晃 / 关键动作错误驻留 2.2s，方便台下评委一眼看清）
+  // 路演高对比度核心预警条（耸肩 / 摇晃 / 关键动作错误驻留 2.2s；一旦引擎清掉去程滞留提示或无违规立即秒消）
   useEffect(() => {
     const postureFault =
       engine.snapshot.violations.find((v) => v.ruleId === 'shrug' || v.ruleId === 'sway') ??
       engine.snapshot.violations.find((v) => v.severity === 'error');
     if (!postureFault) {
+      if (engine.snapshot.lastFeedback === null) {
+        setStickyAlert((prev) => (prev ? null : prev));
+        if (stickyAlertTimerRef.current !== null) {
+          window.clearTimeout(stickyAlertTimerRef.current);
+          stickyAlertTimerRef.current = null;
+        }
+      }
       return;
     }
-    setStickyAlert({ label: postureFault.label, message: postureFault.message });
+    setStickyAlert((prev) => {
+      if (
+        prev &&
+        prev.ruleId === postureFault.ruleId &&
+        prev.message === postureFault.message
+      ) {
+        return prev;
+      }
+      return {
+        ruleId: postureFault.ruleId,
+        label: postureFault.label,
+        message: postureFault.message,
+      };
+    });
     if (stickyAlertTimerRef.current !== null) {
       window.clearTimeout(stickyAlertTimerRef.current);
     }
@@ -166,7 +205,7 @@ export function LiveTrainingPage(): JSX.Element {
       setStickyAlert(null);
       stickyAlertTimerRef.current = null;
     }, 2200);
-  }, [engine.snapshot.violations]);
+  }, [engine.snapshot.violations, engine.snapshot.lastFeedback]);
 
   useEffect(() => {
     return () => {
@@ -177,11 +216,19 @@ export function LiveTrainingPage(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    const cfg = loadLlmConfig();
     const eng = engine.engineRef.current;
     if (!eng) {
       return;
     }
+    const isNativeApk = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+    );
+    if (isNativeApk) {
+      eng.setJudgeConfig(null);
+      setAiEnabled(false);
+      return;
+    }
+    const cfg = loadLlmConfig();
     if (cfg && cfg.apiKey) {
       const enableVision = cfg.enableVision ?? isVisionModelName(cfg.model);
       eng.setJudgeConfig({
@@ -200,23 +247,37 @@ export function LiveTrainingPage(): JSX.Element {
     }
   }, [engine.engineRef, engine.isRunning]);
 
-  // 接入 IndexedDB：训练启动后自动加载历史个人校准档案
+  // 接入 IndexedDB & 个人体型：同步用户 BMI、自校准开关与历史校准档案
   useEffect(() => {
     const eng = engine.engineRef.current;
     if (!eng || !engine.isReady || !config) {
       return;
     }
-    const side: 'left' | 'right' = config.side === 'right' ? 'right' : 'left';
-    void storage
-      .getProfile(config.id, side)
-      .then((profile) => {
-        if (profile) {
+    const body = wellnessStore.getBodyProfile();
+    if (body.heightCm > 100 && body.weightKg > 25) {
+      const hM = body.heightCm / 100;
+      eng.setUserBodyBmi(Math.round((body.weightKg / (hM * hM)) * 10) / 10);
+    }
+    // 必须先等待设置读取完成，仅在用户开启自校准时才导入历史校准档案
+    let cancelled = false;
+    void (async () => {
+      try {
+        const s = await storage.getSettings();
+        if (cancelled) return;
+        eng.setCalibrationEnabled(s.calibrationEnabled);
+        if (!s.calibrationEnabled) return;
+        const side: 'left' | 'right' = config.side === 'right' ? 'right' : 'left';
+        const profile = await storage.getProfile(config.id, side);
+        if (!cancelled && profile) {
           eng.importCalibrationProfile(profile);
         }
-      })
-      .catch(() => {
+      } catch {
         // 静默降级
-      });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [engine.engineRef, engine.isReady, config]);
 
   // 计时器（只累计真正在跑的时间）
@@ -247,39 +308,83 @@ export function LiveTrainingPage(): JSX.Element {
     engine.engineRef.current?.setSpeechVolume(speech.settings.volume);
   }, [engine.engineRef, speech.settings.enabled, speech.settings.volume, engine.isRunning]);
 
-  // 自动请求摄像头（先让视频流流畅启动，不与 WASM 编译争抢主线程与 GPU）
+  // 自动请求摄像头（仅在动作有效且挂载时请求一次，避免无效深链误开摄像头）
   useEffect(() => {
+    if (!config) {
+      return;
+    }
     void camera.start();
-    // 仅在挂载时请求一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [Boolean(config)]);
 
-  // 摄像头就绪后自动启动引擎（仅一次）
+  // 切后台时自动暂停训练、停播提示音并释放摄像头；回前台保持暂停等待用户继续
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (engine.isRunning) {
+          engine.pause();
+        }
+        try {
+          window.speechSynthesis?.cancel?.();
+        } catch {
+          // 忽略
+        }
+        camera.stop();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [engine, camera]);
+
+  // 摄像头就绪后自动启动引擎（失败允许手动重试）
   const startedRef = useRef<boolean>(false);
+  const startPoseEngine = useCallback(
+    async (exerciseConfig: ExerciseConfig): Promise<void> => {
+      setEngineStarting(true);
+      elapsedBaseRef.current = 0;
+      runStartedAtRef.current = 0;
+      setElapsedMs(0);
+      await engine.start(exerciseConfig);
+      setEngineStarting(false);
+    },
+    [engine],
+  );
+
   useEffect(() => {
     if (!config || !camera.ready || startedRef.current) {
       return;
     }
     startedRef.current = true;
-    const run = async (): Promise<void> => {
-      setEngineStarting(true);
-      elapsedBaseRef.current = 0;
-      runStartedAtRef.current = 0;
-      setElapsedMs(0);
-      await engine.start(config);
-      setEngineStarting(false);
-    };
-    void run();
-  }, [config, camera.ready, engine]);
+    void startPoseEngine(config);
+  }, [config, camera.ready, startPoseEngine]);
+
+  const handleRetryModel = useCallback((): void => {
+    if (!config) return;
+    startedRef.current = true;
+    if (!camera.ready) {
+      void (camera.deviceId ? camera.selectDevice(camera.deviceId) : camera.start());
+      startedRef.current = false;
+      return;
+    }
+    void startPoseEngine(config);
+  }, [config, camera, startPoseEngine]);
 
   const handleToggleRun = useCallback((): void => {
     engine.engineRef.current?.unlockAudio();
     if (engine.isRunning) {
       engine.pause();
     } else {
+      if (!camera.ready) {
+        void (camera.deviceId ? camera.selectDevice(camera.deviceId) : camera.start());
+        return;
+      }
+      if (!engine.isReady && config) {
+        void startPoseEngine(config);
+        return;
+      }
       engine.resume();
     }
-  }, [engine]);
+  }, [engine, camera, config, startPoseEngine]);
 
   const handleStop = useCallback((): void => {
     const eng = engine.engineRef.current;
@@ -334,6 +439,58 @@ export function LiveTrainingPage(): JSX.Element {
       navigate('/exercises');
     }
   }, [engine, camera, navigate, config]);
+
+  const handleDiscardAndExit = useCallback((): void => {
+    setExitConfirmOpen(false);
+    try {
+      engine.engineRef.current?.destroy();
+    } catch {
+      // 忽略
+    }
+    camera.stop();
+    navigate('/exercises');
+  }, [engine.engineRef, camera, navigate]);
+
+  const hasMeaningfulProgress =
+    elapsedMs >= 5000 ||
+    engine.snapshot.repCount > 0 ||
+    (engine.snapshot.holdElapsedMs ?? 0) > 3000;
+
+  const requestExitTraining = useCallback((): void => {
+    if (exitConfirmOpen) {
+      setExitConfirmOpen(false);
+      return;
+    }
+    if (hasMeaningfulProgress) {
+      if (engine.isRunning) {
+        engine.pause();
+      }
+      setExitConfirmOpen(true);
+    } else {
+      handleDiscardAndExit();
+    }
+  }, [exitConfirmOpen, hasMeaningfulProgress, engine, handleDiscardAndExit]);
+
+  // 接管安卓物理返回键：训练中有有效进度时弹出确认框，防止误退丢失训练记录
+  useEffect(() => {
+    window.__formedgeTrainingBack = () => {
+      if (exitConfirmOpen) {
+        setExitConfirmOpen(false);
+        return true;
+      }
+      if (hasMeaningfulProgress) {
+        if (engine.isRunning) {
+          engine.pause();
+        }
+        setExitConfirmOpen(true);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete window.__formedgeTrainingBack;
+    };
+  }, [exitConfirmOpen, hasMeaningfulProgress, engine]);
 
   const handleExportSamples = useCallback((): void => {
     const samples = engine.engineRef.current?.getRecordedRepSamples() ?? [];
@@ -434,13 +591,13 @@ export function LiveTrainingPage(): JSX.Element {
   ];
 
   return (
-    <Layout>
+    <Layout hideBottomNav>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2 sm:mb-6 sm:gap-4">
         <div>
           <button
             type="button"
             className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-400 transition-colors hover:text-ink-900"
-            onClick={() => navigate('/exercises')}
+            onClick={requestExitTraining}
           >
             <ArrowLeft size={12} strokeWidth={2.2} />
             返回动作库
@@ -451,15 +608,25 @@ export function LiveTrainingPage(): JSX.Element {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-full border border-line bg-paper-pure px-3.5 py-1.5">
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              engine.isRunning ? 'animate-breathe bg-lime-deep' : 'bg-ink-200'
-            }`}
-          />
-          <span className="text-[11.5px] text-ink-600">
-            {engine.isRunning ? '监测中' : engine.isReady ? '已暂停' : '准备中'}
-          </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setRestOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-lime/35 bg-lime/15 px-3 py-1.5 text-[11.5px] font-medium text-lime transition active:scale-95 hover:bg-lime/25"
+          >
+            <Timer size={13} strokeWidth={2.2} />
+            休息 · 负重
+          </button>
+          <div className="flex items-center gap-2 rounded-full border border-line bg-paper-pure px-3 py-1.5">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                engine.isRunning ? 'animate-pulse bg-lime' : 'bg-ink-300'
+              }`}
+            />
+            <span className="text-[11.5px] text-ink-600">
+              {engine.isRunning ? '监测中' : engine.isReady ? '已暂停' : '准备中'}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -486,27 +653,67 @@ export function LiveTrainingPage(): JSX.Element {
                   kind={bannerKind}
                   message={bannerMessage}
                 />
+                {engine.error && !engineStarting ? (
+                  <div className="pointer-events-auto absolute inset-x-0 bottom-14 z-30 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={handleRetryModel}
+                      className="rounded-full border border-lime/60 bg-deep/90 px-4 py-2 text-[12px] font-semibold text-lime shadow-lg backdrop-blur-md active:scale-95"
+                    >
+                      重试加载姿态模型
+                    </button>
+                  </div>
+                ) : null}
                 {/* 开练前 3 秒智能机位与取景框校准引导 */}
-                <FramingGuideOverlay
-                  visible={engine.isReady && engine.isRunning && !framingDismissed}
-                  framing={engine.snapshot.framing}
-                  recommendedViewText={
-                    config.camera?.primary === 'front'
-                      ? '正面'
-                      : config.camera?.primary === 'side-45'
-                        ? '斜45° / 正面'
-                        : '侧面'
-                  }
-                  readyProgress={framingProgress}
-                  onSkip={() => {
-                    engine.engineRef.current?.unlockAudio();
-                    setFramingDismissed(true);
-                  }}
-                />
-                {/* 路演高对比度实时姿态纠错预警条（耸肩 / 摇晃即时弹窗） */}
-                {stickyAlert && framingDismissed ? (
-                  <div className="pointer-events-none absolute inset-x-3 top-14 z-20 flex justify-center sm:top-16">
-                    <div className="flex max-w-[92%] items-center gap-2 rounded-full border border-[#FF6B6B]/60 bg-[#B91C1C]/92 px-4 py-2 text-white shadow-[0_8px_24px_rgba(185,28,28,0.45)] backdrop-blur-md">
+                {(() => {
+                  const camMeta = getCameraGuideMeta(config.camera?.primary);
+                  return (
+                    <FramingGuideOverlay
+                      visible={engine.isReady && engine.isRunning && !framingDismissed}
+                      framing={engine.snapshot.framing}
+                      recommendedViewText={camMeta.shortLabel}
+                      placementHint={camMeta.placement}
+                      readyProgress={framingProgress}
+                      onSkip={() => {
+                        engine.engineRef.current?.unlockAudio();
+                        setFramingDismissed(true);
+                      }}
+                    />
+                  );
+                })()}
+                {/* 5 秒有监督个人幅度（ROM）标定进度浮层 */}
+                {typeof engine.snapshot.romCalibrationProgress === 'number' ? (
+                  <div className="pointer-events-auto absolute inset-x-3 top-14 z-30 flex justify-center sm:top-16">
+                    <div className="w-full max-w-[340px] rounded-2xl border border-[#38BDF8]/55 bg-[#0A1B2E]/90 px-4 py-3 text-white shadow-[0_10px_28px_rgba(10,27,46,0.5)] backdrop-blur-md">
+                      <div className="flex items-center justify-between text-[12px] font-semibold">
+                        <span className="text-[#5CF2C4]">个人幅度标定中（5秒）</span>
+                        <button
+                          type="button"
+                          onClick={() => engine.engineRef.current?.cancelPersonalRomCalibration()}
+                          className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] text-white/85"
+                        >
+                          取消
+                        </button>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-white/80">
+                        {PRIORITY_ADAPTATION_SPECS[config.id]?.guideText ??
+                          '请缓慢完整做一次你的自然极限幅度'}
+                      </p>
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#5CF2C4] transition-all duration-100"
+                          style={{
+                            width: `${Math.round(Math.min(1, Math.max(0, engine.snapshot.romCalibrationProgress)) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+                {/* 高对比度实时姿态纠错预警条（前后/左右摇晃、耸肩、关键动作错误即时弹窗，不因取景框未关闭而被遮挡） */}
+                {stickyAlert ? (
+                  <div className="pointer-events-none absolute inset-x-3 top-14 z-30 flex justify-center sm:top-16">
+                    <div className="flex max-w-[92%] items-center gap-2 rounded-full border border-[#FF6B6B]/60 bg-[#B91C1C]/95 px-4 py-2 text-white shadow-[0_8px_24px_rgba(185,28,28,0.45)] backdrop-blur-md">
                       <AlertTriangle size={15} className="shrink-0 text-[#FDE047]" strokeWidth={2.4} />
                       <span className="text-[12.5px] font-semibold tracking-wide sm:text-[13.5px]">
                         {stickyAlert.label} · {stickyAlert.message}
@@ -592,7 +799,7 @@ export function LiveTrainingPage(): JSX.Element {
                 key={index}
                 className="flex items-center justify-center gap-2 rounded-full border border-line bg-paper-pure px-4 py-2.5 shadow-soft sm:gap-2.5 sm:px-5"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-lime-tint text-[#6E8A2E]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime">
                   <s.icon size={12} strokeWidth={2.2} />
                 </span>
                 <span className="num text-[15px] font-semibold leading-none text-ink-900 sm:text-[17px]">
@@ -675,14 +882,27 @@ export function LiveTrainingPage(): JSX.Element {
           <div className="rounded-card border border-line bg-paper-pure p-5">
             <h2 className="text-[9.5px] uppercase tracking-[.2em] text-ink-400">实时姿态反馈</h2>
             <ul className="mt-2">
-              {config.rules.map((rule, index) => {
+              {(() => {
+                const swayHit = engine.snapshot.violations.find((v) => v.ruleId === 'sway');
+                return (
+                  <li className="flex items-center justify-between py-2.5">
+                    <span className="text-[12.5px] text-ink-600">前后 / 左右身体稳定</span>
+                    <span
+                      className={`num text-[11.5px] ${
+                        swayHit ? 'font-medium text-danger' : 'text-ink-400'
+                      }`}
+                    >
+                      {swayHit ? `${swayHit.label} ${swayHit.actualAngle}°` : '稳定'}
+                    </span>
+                  </li>
+                );
+              })()}
+              {config.rules.map((rule) => {
                 const hit = engine.snapshot.violations.find((v) => v.ruleId === rule.id);
                 return (
                   <li
                     key={rule.id}
-                    className={`flex items-center justify-between py-2.5 ${
-                      index > 0 ? 'border-t border-line-soft' : ''
-                    }`}
+                    className="flex items-center justify-between border-t border-line-soft py-2.5"
                   >
                     <span className="text-[12.5px] text-ink-600">{rule.label}</span>
                     <span
@@ -709,6 +929,59 @@ export function LiveTrainingPage(): JSX.Element {
             {engine.snapshot.mlAlerts && engine.snapshot.mlAlerts.length > 0 && (
               <div className="mt-2.5 border-t border-line-soft pt-2.5 text-[11.5px] text-warn">
                 模型提示：{engine.snapshot.mlAlerts.join('、')}
+              </div>
+            )}
+
+            {supportsPersonalRomCalibration(config.id) && (
+              <div className="mt-3 border-t border-line-soft pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-ink-700">个人体型与幅度适配</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!engine.isRunning}
+                      onClick={() => {
+                        setFramingDismissed(true);
+                        engine.engineRef.current?.unlockAudio();
+                        engine.engineRef.current?.startPersonalRomCalibration();
+                      }}
+                      className="rounded-full border border-azure/35 bg-azure/10 px-2.5 py-1 text-[10.5px] font-semibold text-azure transition active:scale-95 disabled:opacity-40"
+                    >
+                      5秒个人标定
+                    </button>
+                    {engine.snapshot.adaptationNotes && engine.snapshot.adaptationNotes.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          engine.engineRef.current?.resetPersonalRomCalibration();
+                          void storage.deleteProfile(config.id, 'left').catch(() => {});
+                          void storage.deleteProfile(config.id, 'right').catch(() => {});
+                        }}
+                        className="rounded-full border border-line bg-paper-soft px-2 py-1 text-[10px] text-ink-500 transition hover:text-ink-800"
+                      >
+                        恢复标准
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                {engine.snapshot.adaptationNotes && engine.snapshot.adaptationNotes.length > 0 ? (
+                  <ul className="mt-2 space-y-1 text-[10.5px] leading-relaxed text-ink-500">
+                    {engine.snapshot.adaptationNotes.map((n) => (
+                      <li key={n.ruleId}>
+                        • {n.label}：{n.originalRange[0]}–{n.originalRange[1]}° →{' '}
+                        <span className="font-semibold text-azure">
+                          {n.adaptedRange[0]}–{n.adaptedRange[1]}°
+                        </span>
+                        （{n.reason}）
+                      </li>
+                    ))}
+                    <li className="text-[10px] text-mint">✓ 安全红线（摇晃/耸肩/锁死/内扣）严格锁定不放宽</li>
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[10.5px] leading-relaxed text-ink-400">
+                    已开启 3D 骨骼比例自动适配；可点「5秒个人标定」按你的真实关节极限定制目标幅度。
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -753,8 +1026,8 @@ export function LiveTrainingPage(): JSX.Element {
                       onClick={() => setCueInterval(o.s)}
                       className={`flex-1 rounded-lg border py-1.5 text-[11.5px] transition-colors ${
                         on
-                          ? 'border-deep bg-deep text-lime'
-                          : 'border-line bg-paper-soft text-ink-500 hover:border-ink-300'
+                          ? 'border-transparent bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                          : 'border-line bg-paper-soft text-ink-500 hover:border-azure/35 hover:text-ink-900'
                       }`}
                     >
                       {o.l}
@@ -785,8 +1058,8 @@ export function LiveTrainingPage(): JSX.Element {
                       onClick={() => handleChangeModelTier(opt.id)}
                       className={`flex-1 rounded-lg border py-1.5 text-[11.5px] transition-colors ${
                         modelTier === opt.id
-                          ? 'border-deep bg-deep text-lime'
-                          : 'border-line bg-paper-soft text-ink-500 hover:border-ink-300'
+                          ? 'border-transparent bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                          : 'border-line bg-paper-soft text-ink-500 hover:border-azure/35 hover:text-ink-900'
                       }`}
                     >
                       {opt.label}
@@ -800,7 +1073,7 @@ export function LiveTrainingPage(): JSX.Element {
                 <button
                   type="button"
                   onClick={handleExportSamples}
-                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-paper-soft px-3 py-2 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-ink-400 hover:bg-white"
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-paper-soft px-3 py-2 text-[11.5px] font-medium text-ink-700 transition-colors hover:border-azure/35 hover:bg-white"
                 >
                   <Download size={13} strokeWidth={2} />
                   导出 3D 样本（JSONL）
@@ -817,7 +1090,7 @@ export function LiveTrainingPage(): JSX.Element {
                   画面来源
                 </label>
                 <select
-                  className="mt-2 w-full rounded-xl border border-line bg-paper-soft px-3 py-2 text-[12.5px] text-ink-700 outline-none transition focus:border-lime-deep/60 focus:bg-white"
+                  className="mt-2 w-full rounded-xl border border-line bg-paper-soft px-3 py-2 text-[12.5px] text-ink-800 outline-none transition focus:border-azure"
                   value={camera.deviceId ?? ''}
                   onChange={(e) => void camera.selectDevice(e.target.value)}
                 >
@@ -850,6 +1123,54 @@ export function LiveTrainingPage(): JSX.Element {
           )}
         </aside>
       </div>
+      <RestTimerDrawer
+        exercise={config}
+        open={restOpen}
+        onClose={() => setRestOpen(false)}
+        defaultReps={Math.max(1, engine.snapshot.repCount || 10)}
+      />
+      {exitConfirmOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          onClick={() => setExitConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-line bg-paper-pure p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-bold text-ink-900">结束本次训练？</h3>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-500">
+              当前已记录 {isHold ? formatDuration(engine.snapshot.holdElapsedMs ?? 0) : `${engine.snapshot.repCount} 次`} · 用时 {formatDuration(elapsedMs)}。
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExitConfirmOpen(false);
+                  handleStop();
+                }}
+                className="w-full rounded-2xl bg-deep px-4 py-2.5 text-[13px] font-semibold text-lime active:scale-[0.99]"
+              >
+                结束并保存记录
+              </button>
+              <button
+                type="button"
+                onClick={() => setExitConfirmOpen(false)}
+                className="w-full rounded-2xl border border-line bg-white px-4 py-2.5 text-[13px] font-semibold text-ink-800 active:scale-[0.99]"
+              >
+                继续训练
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardAndExit}
+                className="w-full rounded-2xl px-4 py-2 text-[12.5px] font-medium text-danger active:scale-[0.99]"
+              >
+                放弃本次并退出
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </Layout>
   );
 }

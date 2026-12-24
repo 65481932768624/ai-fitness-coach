@@ -148,54 +148,117 @@ export function resolveCueId(text: string): string | null {
   if (text.includes('右肩耸')) return 'shrug-right';
   if (text.includes('耸肩')) return 'shrug-both';
   if (text.includes('前后晃动')) return 'sway-bf';
-  if (text.includes('身体歪') || text.includes('身体侧倾')) return 'sway-offset';
-  if (text.includes('晃动') || text.includes('左右晃')) return 'sway-dyn';
-  if (text.includes('后仰借力') || text.includes('后仰太多') || text.includes('别后仰') || text.includes('后仰幅度过大')) {
+  if (text.includes('身体歪') || text.includes('身体侧倾') || text.includes('身体前扑')) return 'sway-offset';
+  if (text.includes('晃动') || text.includes('左右晃') || text.includes('摆荡')) return 'sway-dyn';
+  if (
+    text.includes('后仰借力') ||
+    text.includes('后仰太多') ||
+    text.includes('别后仰') ||
+    text.includes('后仰幅度过大') ||
+    text.includes('腰反弓') ||
+    text.includes('腰后仰反弓') ||
+    text.includes('胸离垫')
+  ) {
     return 'lean-back';
   }
 
   // 3. 左右不对称
-  if (text.includes('不对称') || text.includes('左右不平衡') || text.includes('高度不一致') || text.includes('膝角差太多')) {
+  if (
+    text.includes('不对称') ||
+    text.includes('左右不平衡') ||
+    text.includes('高度不一致') ||
+    text.includes('幅度不一致') ||
+    text.includes('膝角差太多') ||
+    text.includes('不同步')
+  ) {
     return 'asymmetry';
   }
 
-  // 4. 侧平举 / 弯举
-  if (text.includes('与肩平行') || text.includes('抬到肩高') || text.includes('外展轨迹偏离')) return 'lat-low';
-  if (text.includes('超过肩线') || text.includes('抬太高') || text.includes('打开过头')) return 'lat-high';
-  if (text.includes('大臂往前甩') || text.includes('大臂前后摆动')) return 'curl-drift';
-  if (text.includes('没弯到位') || text.includes('弯举全程幅度')) return 'curl-low';
+  // 4. 侧平举 / 弯举 / 大臂固定
+  if (text.includes('与肩平行') || text.includes('抬到肩高') || text.includes('外展轨迹偏离') || text.includes('没展开到位')) return 'lat-low';
+  if (text.includes('超过肩线') || text.includes('抬太高') || text.includes('打开过头') || text.includes('大臂抬太高')) return 'lat-high';
+  if (
+    text.includes('大臂往前甩') ||
+    text.includes('大臂前后摆动') ||
+    text.includes('肘部离垫') ||
+    text.includes('大臂往前掉') ||
+    text.includes('大臂滑落')
+  ) {
+    return 'curl-drift';
+  }
+  if (text.includes('没弯到位')) return 'curl-low';
 
-  // 5. 深蹲 / 腿部 / 躯干
+  // 5. 深蹲 / 腿部 / 躯干 / 脊柱保护
   if (text.includes('膝盖内扣') || text.includes('膝内扣')) return 'knee-valgus';
   if (text.includes('没蹲到位') || text.includes('下蹲深度或双膝')) return 'squat-shallow';
   if (text.includes('蹲太深')) return 'squat-deep';
-  if (text.includes('前倾太多') || text.includes('俯身太多')) return 'torso-lean';
-  if (text.includes('髋折太多')) return 'hip-fold';
-  if (text.includes('太直立了') || text.includes('髋没折够')) return 'hip-back';
+  if (
+    text.includes('前倾太多') ||
+    text.includes('俯身太多') ||
+    text.includes('前倾过多') ||
+    text.includes('弯腰弓背') ||
+    text.includes('趴太低') ||
+    text.includes('别用体重往下压')
+  ) {
+    return 'torso-lean';
+  }
+  if (text.includes('髋折太多') || text.includes('骨盆后倾') || text.includes('腰离垫')) return 'hip-fold';
+  if (text.includes('太直立了') || text.includes('髋没折够') || text.includes('站太直了')) return 'hip-back';
 
-  // 6. 卧推 / 推举 / 肘关节保护
+  // 6. 卧推 / 推举 / 肘关节与膝关节锁死保护
   if (text.includes('大臂摊太开') || text.includes('大臂夹角偏离')) return 'bench-flare';
-  if (text.includes('下太深') || text.includes('蹬太深')) return 'bench-deep';
+  if (text.includes('下太深') || text.includes('蹬太深') || text.includes('下放过深')) return 'bench-deep';
   if (text.includes('没下到位') || text.includes('下放深度或双臂')) return 'bench-shallow';
-  if (text.includes('别锁死') || text.includes('别超伸') || text.includes('完全打直') || text.includes('伸太直了') || text.includes('完全伸直了')) {
+  if (
+    text.includes('别锁死') ||
+    text.includes('别超伸') ||
+    text.includes('完全打直') ||
+    text.includes('伸太直了') ||
+    text.includes('完全伸直了') ||
+    text.includes('别完全锁死')
+  ) {
     return 'elbow-lock';
   }
-  if (text.includes('肘弯太多') || text.includes('肘别弯') || text.includes('肘角度变化过大')) return 'elbow-bend';
+  if (text.includes('肘弯太多') || text.includes('肘别弯') || text.includes('肘角度变化过大') || text.includes('别靠弯手臂')) return 'elbow-bend';
 
-  // 7. 高位下拉 / 推伸 / 下放
-  if (text.includes('没拉到上胸') || text.includes('下拉不到位') || text.includes('拉太低')) return 'pulldown-low';
+  // 7. 高位下拉 / 划船 / 推伸 / 下放
+  if (
+    text.includes('没拉到上胸') ||
+    text.includes('下拉不到位') ||
+    text.includes('拉太低') ||
+    text.includes('没拉到位') ||
+    text.includes('肘部掉下去') ||
+    text.includes('没压到位')
+  ) {
+    return 'pulldown-low';
+  }
   if (text.includes('手臂没伸直')) return 'pulldown-top';
-  if (text.includes('没推到位') || text.includes('推得不够') || text.includes('没蹬到位') || text.includes('没伸到位') || text.includes('没伸直')) {
+  if (
+    text.includes('没推到位') ||
+    text.includes('推得不够') ||
+    text.includes('没蹬到位') ||
+    text.includes('没伸到位') ||
+    text.includes('没伸直') ||
+    text.includes('推出幅度太短')
+  ) {
     return 'push-short';
   }
-  if (text.includes('下放不够') || text.includes('回落太浅')) return 'lower-short';
+  if (text.includes('下放不够') || text.includes('回落太浅') || text.includes('下放太浅') || text.includes('回放不够')) return 'lower-short';
 
-  // 8. 节奏 / 形态 / 半程 / 核心
+  // 8. 节奏 / 形态 / 半程 / 核心塌腰
   if (text.includes('下放太快') || text.includes('明显变快')) return 'tempo-fast';
   if (text.includes('停太久') || text.includes('动作停住了')) return 'tempo-stall';
   if (text.includes('动作在发抖')) return 'shape-shake';
   if (text.includes('幅度不够')) return 'half-rep';
-  if (text.includes('腹肌没卷起来') || text.includes('腰别离垫')) return 'core-brace';
+  if (
+    text.includes('腹肌没卷起来') ||
+    text.includes('腰别离垫') ||
+    text.includes('塌腰了') ||
+    text.includes('腰离地反弓') ||
+    text.includes('别撅屁股')
+  ) {
+    return 'core-brace';
+  }
 
   return null;
 }
@@ -398,7 +461,18 @@ export function pickChineseVoice(): SpeechSynthesisVoice | null {
     if (voices.length === 0) {
       return null;
     }
+    const isNativeApk = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+    );
+    const localZh =
+      voices.find((v) => v.localService && /^zh[-_]cn$/i.test(v.lang)) ??
+      voices.find((v) => v.localService && /^zh/i.test(v.lang)) ??
+      null;
+    if (isNativeApk) {
+      return localZh;
+    }
     return (
+      localZh ??
       voices.find((v) => /^zh[-_]cn$/i.test(v.lang)) ??
       voices.find((v) => /^zh/i.test(v.lang)) ??
       null

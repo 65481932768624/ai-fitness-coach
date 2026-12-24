@@ -60,6 +60,9 @@ export const TRIPLES: Record<string, JointTriple> = {
   /** 大臂相对躯干（侧平举、前平举、推举用） */
   LEFT_ARM_TORSO: { a: LM.LEFT_HIP, b: LM.LEFT_SHOULDER, c: LM.LEFT_ELBOW },
   RIGHT_ARM_TORSO: { a: LM.RIGHT_HIP, b: LM.RIGHT_SHOULDER, c: LM.RIGHT_ELBOW },
+  /** 肩关节角别名（与 LEFT_ARM_TORSO / RIGHT_ARM_TORSO 同义，供精校规则引用） */
+  LEFT_SHOULDER: { a: LM.LEFT_HIP, b: LM.LEFT_SHOULDER, c: LM.LEFT_ELBOW },
+  RIGHT_SHOULDER: { a: LM.RIGHT_HIP, b: LM.RIGHT_SHOULDER, c: LM.RIGHT_ELBOW },
   /** 踝关节（提踵用）：膝-踝-脚趾 */
   LEFT_ANKLE: { a: LM.LEFT_KNEE, b: LM.LEFT_ANKLE, c: LM.LEFT_FOOT_INDEX },
   RIGHT_ANKLE: { a: LM.RIGHT_KNEE, b: LM.RIGHT_ANKLE, c: LM.RIGHT_FOOT_INDEX },

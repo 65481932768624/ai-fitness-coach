@@ -99,6 +99,10 @@ export interface FramingStatus {
   centeredOk: boolean;
   /** 当前识别机位 */
   viewLabel: '正面' | '斜45°' | '侧面';
+  /** 当前朝向是否符合该动作推荐拍摄方向 */
+  viewMatched: boolean;
+  /** 3D 实测人体偏航角（0°=正面，90°=正侧） */
+  yawDeg?: number;
   /** 是否全部达标 */
   ready: boolean;
   /** 一句话机位调整提示 */
@@ -131,6 +135,16 @@ export interface FrameSnapshot {
   mlAlerts?: string[];
   /** 实时取景框与机位校准状态 */
   framing?: FramingStatus;
+  /** 5 秒个人 ROM 标定进度（0-1；未在标定中时为 undefined） */
+  romCalibrationProgress?: number;
+  /** 当前生效的体型/个人 ROM 规则适配说明 */
+  adaptationNotes?: Array<{
+    ruleId: string;
+    label: string;
+    originalRange: [number, number];
+    adaptedRange: [number, number];
+    reason: string;
+  }>;
 }
 
 /** 主循环帧回调类型 */

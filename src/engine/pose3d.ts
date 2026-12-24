@@ -269,17 +269,56 @@ export function extractUnitBoneVectors(points: Landmark[]): Float32Array {
 export type CameraViewAngle = 'front' | 'oblique' | 'side';
 
 /**
- * 基于等比 2D 关键点自动识别当前拍摄机位（front / oblique / side）。
+ * 基于 3D worldLandmarks（优先）或等比 2D 关键点计算人体相对镜头的水平偏航角（0°=正对/正背，90°=正侧面）。
+ * 若 3D 点不可用返回 null。
+ */
+export function calcBodyYawDeg3D(worldLandmarks?: Landmark[]): number | null {
+  if (!worldLandmarks || worldLandmarks.length < 33) {
+    return null;
+  }
+  const wls = worldLandmarks[LM.LEFT_SHOULDER];
+  const wrs = worldLandmarks[LM.RIGHT_SHOULDER];
+  const wlh = worldLandmarks[LM.LEFT_HIP];
+  const wrh = worldLandmarks[LM.RIGHT_HIP];
+  if (!wls || !wrs || !wlh || !wrh) {
+    return null;
+  }
+  const shLen = Math.hypot(wls.x - wrs.x, wls.z - wrs.z);
+  const hpLen = Math.hypot(wlh.x - wrh.x, wlh.z - wrh.z);
+  if (shLen < 0.12) {
+    return null;
+  }
+  const shYaw = (Math.atan2(Math.abs(wls.z - wrs.z), Math.max(Math.abs(wls.x - wrs.x), 1e-4)) * 180) / Math.PI;
+  if (hpLen >= 0.08) {
+    const hpYaw = (Math.atan2(Math.abs(wlh.z - wrh.z), Math.max(Math.abs(wlh.x - wrh.x), 1e-4)) * 180) / Math.PI;
+    return Math.round(shYaw * 0.65 + hpYaw * 0.35);
+  }
+  return Math.round(shYaw);
+}
+
+/**
+ * 自动识别当前拍摄机位（front / oblique / side）。
  *
- * 12 段实拍视频实测肩宽/躯干长比值分布：
- * - 正面/正背（front）：0.57 – 1.36
- * - 侧 45°（oblique）：0.44 – 0.56
- * - 正侧面（side）：0.35 – 0.44
+ * - 传入有效 3D worldLandmarks 时：直接用肩线+髋线的真实 3D 水平偏航角判定
+ *   （0–24° 正面/正背，25–62° 斜45°，63–90° 正侧面），彻底消除胖瘦/肩宽差异导致的误判；
+ * - 无 3D 点时自动回退至 2D 肩宽/躯干长比值（12 段实拍视频标定）。
  */
 export function detectCameraView(
   landmarks: Landmark[],
   aspectRatio = 16 / 9,
+  worldLandmarks?: Landmark[],
 ): CameraViewAngle {
+  const yaw3D = calcBodyYawDeg3D(worldLandmarks);
+  if (yaw3D !== null) {
+    if (yaw3D <= 24) {
+      return 'front';
+    }
+    if (yaw3D <= 62) {
+      return 'oblique';
+    }
+    return 'side';
+  }
+
   if (landmarks.length < 33) {
     return 'oblique';
   }
@@ -311,6 +350,76 @@ export function detectCameraView(
     return 'oblique';
   }
   return 'side';
+}
+
+/**
+ * 带迟滞（±6° 偏航角 / ±0.06 肩躯比）的机位朝向追踪器，
+ * 防止人体站在 24° 或 62° 临界角附近时每帧在 front↔oblique↔side 之间来回翻转。
+ */
+export class CameraViewTracker {
+  private current: CameraViewAngle | null = null;
+
+  resolve(
+    landmarks: Landmark[],
+    aspectRatio = 16 / 9,
+    worldLandmarks?: Landmark[],
+  ): CameraViewAngle {
+    const yaw3D = calcBodyYawDeg3D(worldLandmarks);
+    if (yaw3D !== null) {
+      if (this.current === null) {
+        this.current = yaw3D <= 24 ? 'front' : yaw3D <= 62 ? 'oblique' : 'side';
+        return this.current;
+      }
+      if (this.current === 'front') {
+        if (yaw3D > 68) this.current = 'side';
+        else if (yaw3D > 30) this.current = 'oblique';
+      } else if (this.current === 'oblique') {
+        if (yaw3D <= 18) this.current = 'front';
+        else if (yaw3D > 68) this.current = 'side';
+      } else {
+        if (yaw3D <= 18) this.current = 'front';
+        else if (yaw3D <= 56) this.current = 'oblique';
+      }
+      return this.current;
+    }
+
+    const raw = detectCameraView(landmarks, aspectRatio, undefined);
+    if (this.current === null) {
+      this.current = raw;
+      return raw;
+    }
+    const ls = landmarks[LM.LEFT_SHOULDER];
+    const rs = landmarks[LM.RIGHT_SHOULDER];
+    const lh = landmarks[LM.LEFT_HIP];
+    const rh = landmarks[LM.RIGHT_HIP];
+    if (!ls || !rs || !lh || !rh || Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility) < 0.4) {
+      return this.current;
+    }
+    const shW = Math.abs(ls.x - rs.x) * aspectRatio;
+    const torsoLen = Math.hypot(
+      ((ls.x + rs.x) * 0.5 - (lh.x + rh.x) * 0.5) * aspectRatio,
+      (ls.y + rs.y) * 0.5 - (lh.y + rh.y) * 0.5,
+    );
+    if (torsoLen < 0.05) {
+      return this.current;
+    }
+    const ratio = shW / torsoLen;
+    if (this.current === 'front') {
+      if (ratio < 0.36) this.current = 'side';
+      else if (ratio < 0.5) this.current = 'oblique';
+    } else if (this.current === 'oblique') {
+      if (ratio >= 0.62) this.current = 'front';
+      else if (ratio < 0.36) this.current = 'side';
+    } else {
+      if (ratio >= 0.62) this.current = 'front';
+      else if (ratio >= 0.48) this.current = 'oblique';
+    }
+    return this.current;
+  }
+
+  reset(): void {
+    this.current = null;
+  }
 }
 
 /**

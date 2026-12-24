@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { PLAN_OPTIONS } from '../data/trainingPlans';
 import { getExercise } from '../exercises';
+import { goBackSafely } from '../utils/backStack';
 
 const PART_CN: Record<string, string> = {
   legs: '下肢', glutes: '臀部', chest: '胸', back: '背部', shoulders: '肩部',
@@ -30,7 +31,7 @@ export function PlanPage(): JSX.Element {
       <div className="mx-auto max-w-[1080px] pt-4">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => goBackSafely(navigate)}
           className="inline-flex items-center gap-1.5 text-[12px] text-ink-400 transition-colors hover:text-ink-900"
         >
           <ArrowLeft size={13} strokeWidth={2.2} />
@@ -59,7 +60,7 @@ export function PlanPage(): JSX.Element {
           <button
             type="button"
             onClick={() => navigate('/plan-builder')}
-            className="shrink-0 rounded-full bg-deep px-4 py-2 text-[12px] font-medium text-lime transition hover:opacity-90"
+            className="btn-lime shrink-0 px-4 py-2 text-[12px]"
           >
             自建计划
           </button>
@@ -74,10 +75,10 @@ export function PlanPage(): JSX.Element {
                 key={p.id}
                 type="button"
                 onClick={() => setActiveId(p.id)}
-                className={`rounded-full border px-4 py-2 text-[12.5px] transition-colors ${
+                className={`rounded-full border px-4 py-2 text-[12.5px] transition-all ${
                   on
-                    ? 'border-deep bg-deep text-lime'
-                    : 'border-line bg-paper-pure text-ink-600 hover:border-ink-300'
+                    ? 'border-transparent bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                    : 'border-line bg-paper-pure text-ink-600 hover:border-azure/35 hover:text-ink-900'
                 }`}
               >
                 {p.name}
@@ -116,7 +117,7 @@ export function PlanPage(): JSX.Element {
               <div key={day.name} className="rounded-card border border-line bg-paper-pure">
                 <div className="flex items-center justify-between border-b border-line-soft px-4 py-3">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-deep text-[10.5px] font-medium text-lime">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-lime/15 text-[10.5px] font-semibold text-lime">
                       {di + 1}
                     </span>
                     <div>
@@ -157,11 +158,11 @@ export function PlanPage(): JSX.Element {
                             {cfg?.supported && (
                               <button
                                 type="button"
-                                onClick={() => navigate(`/training/${item.id}`)}
-                                className="mt-1 inline-flex items-center gap-1 text-[10.5px] text-lime-deep hover:underline"
+                                onClick={() => navigate(`/exercise/${item.id}`)}
+                                className="mt-1 inline-flex items-center gap-1 rounded-full bg-lime/15 px-2.5 py-0.5 text-[10.5px] font-medium text-lime transition hover:bg-lime/25"
                               >
                                 <Play size={9} strokeWidth={2.6} />
-                                去训练
+                                演示与开练
                               </button>
                             )}
                           </div>
@@ -186,7 +187,7 @@ export function PlanPage(): JSX.Element {
             <ul className="mt-3 space-y-2.5">
               {plan.posture.map((p) => (
                 <li key={p.issue} className="flex flex-wrap items-start gap-2">
-                  <span className="mt-[2px] rounded-full bg-[#EFF6EC] px-2 py-[1px] text-[10.5px] text-[#4A7326]">
+                  <span className="mt-[2px] rounded-full border border-lime/25 bg-lime/15 px-2.5 py-[1px] text-[10.5px] font-medium text-lime">
                     {p.issue}
                   </span>
                   <span className="flex-1 text-[11.5px] leading-[1.7] text-ink-500">

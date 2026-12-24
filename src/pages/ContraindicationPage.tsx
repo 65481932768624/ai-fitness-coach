@@ -19,6 +19,7 @@ import { Layout } from '../components/Layout';
 import raw from '../data/contraindications.json';
 import type { ExerciseConfig } from '../types/exercise';
 import { getExercise } from '../exercises';
+import { goBackSafely } from '../utils/backStack';
 
 interface BanAction {
   issue: string;
@@ -56,9 +57,9 @@ const PART_CN: Record<string, string> = {
 /** 禁忌等级排序与配色 */
 const GRADE_ORDER = ['绝对禁忌', '需监护', '限制条件'];
 const GRADE_STYLE: Record<string, { bg: string; text: string; ring: string; label: string }> = {
-  绝对禁忌: { bg: 'bg-[#FDECEC]', text: 'text-[#B42318]', ring: 'ring-[#F0B4B0]', label: '避开' },
-  需监护: { bg: 'bg-[#FFF4E5]', text: 'text-[#A15C00]', ring: 'ring-[#F3D3A0]', label: '需监护' },
-  限制条件: { bg: 'bg-[#EEF4FF]', text: 'text-[#1F4B99]', ring: 'ring-[#B8CCEE]', label: '限制' },
+  绝对禁忌: { bg: 'bg-coral/[.12]', text: 'text-coral', ring: 'ring-coral/30', label: '避开' },
+  需监护: { bg: 'bg-amber-500/[.12]', text: 'text-amber-700', ring: 'ring-amber-500/30', label: '需监护' },
+  限制条件: { bg: 'bg-azure/[.12]', text: 'text-azure', ring: 'ring-azure/30', label: '限制' },
 };
 
 /** 优先级：同一动作被多条问题命中时取最严 */
@@ -159,7 +160,7 @@ export function ContraindicationPage(): JSX.Element {
       <div className="mx-auto max-w-[1080px] pt-4">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => goBackSafely(navigate)}
           className="inline-flex items-center gap-1.5 text-[12px] text-ink-400 transition-colors hover:text-ink-900"
         >
           <ArrowLeft size={13} strokeWidth={2.2} />
@@ -239,12 +240,12 @@ export function ContraindicationPage(): JSX.Element {
                                 type="button"
                                 onClick={() => toggleIssue(it.issue)}
                                 className={`flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors ${
-                                  on ? 'bg-[#EFF6EC]' : 'hover:bg-paper-soft'
+                                  on ? 'bg-lime/15' : 'hover:bg-paper-soft'
                                 }`}
                               >
                                 <span
                                   className={`mt-[2px] flex h-[13px] w-[13px] shrink-0 items-center justify-center rounded-[3px] border ${
-                                    on ? 'border-lime-deep bg-lime-deep text-white' : 'border-line bg-paper-pure'
+                                    on ? 'border-mint bg-mint text-white' : 'border-line bg-paper-pure'
                                   }`}
                                 >
                                   {on && <Check size={9} strokeWidth={3.2} />}
@@ -307,9 +308,9 @@ export function ContraindicationPage(): JSX.Element {
                     {/* 需避开 */}
                     <section>
                       <div className="flex items-center gap-2">
-                        <ShieldAlert size={14} className="text-[#B42318]" strokeWidth={2.2} />
+                        <ShieldAlert size={14} className="text-coral" strokeWidth={2.2} />
                         <h3 className="text-[12.5px] font-medium text-ink-900">需避开</h3>
-                        <span className="rounded-full bg-[#FDECEC] px-2 py-[1px] text-[10.5px] text-[#B42318]">
+                        <span className="rounded-full bg-coral/15 px-2 py-[1px] text-[10.5px] text-coral-soft">
                           {analysis.banned.length}
                         </span>
                       </div>
@@ -359,9 +360,9 @@ export function ContraindicationPage(): JSX.Element {
                     {/* 可做 */}
                     <section className="mt-5 border-t border-line-soft pt-4">
                       <div className="flex items-center gap-2">
-                        <Check size={14} className="text-lime-deep" strokeWidth={2.6} />
+                        <Check size={14} className="text-lime" strokeWidth={2.6} />
                         <h3 className="text-[12.5px] font-medium text-ink-900">适合你的动作</h3>
-                        <span className="rounded-full bg-[#EFF6EC] px-2 py-[1px] text-[10.5px] text-[#4A7326]">
+                        <span className="rounded-full bg-lime/15 px-2 py-[1px] text-[10.5px] text-lime">
                           {analysis.safe.length}
                         </span>
                       </div>
@@ -382,8 +383,8 @@ export function ContraindicationPage(): JSX.Element {
                                 key={r.actionId}
                                 className="flex items-start gap-2 rounded-lg border border-line-soft px-3 py-2.5"
                               >
-                                <span className="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#EFF6EC]">
-                                  <Check size={9} className="text-[#4A7326]" strokeWidth={3.2} />
+                                <span className="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-lime/15">
+                                  <Check size={9} className="text-lime" strokeWidth={3.2} />
                                 </span>
                                 <div className="min-w-0">
                                   <p className="truncate text-[12.5px] font-medium text-ink-900">
@@ -411,11 +412,10 @@ export function ContraindicationPage(): JSX.Element {
 
                     {/* 产品缺失提醒 */}
                     <section className="mt-5 border-t border-line-soft pt-4">
-                      <div className="flex items-start gap-2 rounded-lg bg-[#FFFAF0] px-3 py-2.5">
-                        <Info size={13} className="mt-[2px] shrink-0 text-[#A15C00]" strokeWidth={2.2} />
-                        <p className="text-[11.5px] leading-[1.7] text-[#8A5A00]">
-                          指南里另有 235 条动作尚未接入本站动作库，无法直接筛选。
-                          完整清单见《特殊人群与体态问题健身动作指南》修订版。
+                      <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-50 px-3 py-2.5">
+                        <Info size={13} className="mt-[2px] shrink-0 text-amber-600" strokeWidth={2.2} />
+                        <p className="text-[11.5px] leading-[1.7] text-amber-900">
+                          当前实训库已接入 33 个经实拍精校的高频动作；如需查阅更广泛康复条目，请结合医学指南与康复师意见。
                         </p>
                       </div>
                     </section>
@@ -511,8 +511,8 @@ function BrowseByAction({
                     onClick={() => onPickIssue(e.issue)}
                     className={`rounded-full border px-2 py-[1px] text-[10.5px] transition-colors ${
                       selected.has(e.issue)
-                        ? 'border-lime-deep bg-[#EFF6EC] text-[#4A7326]'
-                        : 'border-line text-ink-500 hover:border-ink-300'
+                        ? 'border-mint/40 bg-mint/[.12] text-mint'
+                        : 'border-line text-ink-500 hover:border-azure/35 hover:text-ink-900'
                     }`}
                   >
                     {e.issue}

@@ -115,6 +115,25 @@ const DEFAULT_RELEASE_RATIO = 0.5;
  *   const shrug = new ShrugMonitor();
  *   const verdict = shrug.push(landmarks);   // 每帧
  */
+const SHRUG_ENABLED_EXERCISES = new Set([
+  'db-lateral-raise',
+  'wide-pulldown',
+  'close-pulldown',
+  'db-curl',
+  'preacher-curl',
+  'machine-shoulder-press',
+  'db-front-raise',
+  'face-pull',
+  'reverse-pec-deck',
+  'db-bent-rear-delt-fly',
+  'pec-deck',
+  'seated-close-row',
+  'seated-wide-row',
+  't-bar-wide-row',
+  'straight-arm-pushdown',
+  'bar-pushdown',
+]);
+
 export class ShrugMonitor {
   /** 滑动窗口缓冲（同时用于算基线） */
   private bufL: number[] = [];
@@ -303,6 +322,8 @@ export class ShrugMonitor {
   private enhSynthClock = 0;
   private enhCooldownUntilMs = 0;
   private enhAnnounced = false;
+  private enhFaceSource: 'mouth' | 'ear' | 'nose' | null = null;
+  private enhFrozenSinceMs: number | null = null;
 
   reset(): void {
     this.bufL = [];
@@ -324,6 +345,8 @@ export class ShrugMonitor {
     this.enhSynthClock = 0;
     this.enhCooldownUntilMs = 0;
     this.enhAnnounced = false;
+    this.enhFaceSource = null;
+    this.enhFrozenSinceMs = null;
   }
 
   /**
@@ -350,12 +373,7 @@ export class ShrugMonitor {
     },
   ): ShrugVerdict | null {
     const exId = opts?.exerciseId;
-    if (
-      exId &&
-      exId !== 'db-lateral-raise' &&
-      exId !== 'wide-pulldown' &&
-      exId !== 'db-curl'
-    ) {
+    if (exId && !SHRUG_ENABLED_EXERCISES.has(exId)) {
       return null;
     }
 
@@ -371,8 +389,10 @@ export class ShrugMonitor {
       this.enhLastTs >= 0 ? Math.max(1, Math.min(200, nowMs - this.enhLastTs)) : 33.333;
     this.enhLastTs = nowMs;
 
-    // 高位下拉仅在底部收背阶段判耸肩（顶端/移动期手臂高举时肩胛自然上回旋）
-    if (exId === 'wide-pulldown' && opts?.phase !== undefined && opts.phase !== 'bottom') {
+    // 高位下拉仅在底部收背阶段报耸肩（顶端手臂高举时肩胛自然上回旋），但允许在 moving 期学习基线防止首轮即耸肩导致基线失效
+    const isPulldown = exId === 'wide-pulldown' || exId === 'close-pulldown';
+    const suppressPulldownAlert = isPulldown && opts?.phase !== undefined && opts.phase !== 'bottom';
+    if (isPulldown && opts?.phase === 'top') {
       this.enhStreakMs = 0;
       return null;
     }
@@ -403,22 +423,38 @@ export class ShrugMonitor {
     const er = landmarks[8];
     const nose = landmarks[0];
     let faceY: number | null = null;
+    let faceSource: 'mouth' | 'ear' | 'nose' | null = null;
     if (ml && mr && Math.min(ml.visibility, mr.visibility) >= 0.45) {
       faceY = (ml.y + mr.y) * 0.5;
+      faceSource = 'mouth';
     } else if (el && er && Math.min(el.visibility, er.visibility) >= 0.45) {
       faceY = (el.y + er.y) * 0.5;
+      faceSource = 'ear';
     } else if (nose && nose.visibility >= 0.45) {
       faceY = nose.y;
+      faceSource = 'nose';
     }
-    if (faceY === null) {
+    if (faceY === null || faceSource === null) {
       return null;
     }
+    // 面部参考点在口角/双耳/鼻尖之间切换时存在 3–5cm 固定高度差，重置基线避免瞬间跳变误报耸肩
+    if (this.enhFaceSource !== null && this.enhFaceSource !== faceSource) {
+      this.enhNeckBuf = [];
+      this.enhFaceYBuf = [];
+      this.enhStreakMs = 0;
+    }
+    this.enhFaceSource = faceSource;
 
     const ar = opts?.aspectRatio ?? 1;
     const shMidX = (ls.x + rs.x) * 0.5 * ar;
     const shMidY = (ls.y + rs.y) * 0.5;
     const hpMidX = (lh.x + rh.x) * 0.5 * ar;
     const hpMidY = (lh.y + rh.y) * 0.5;
+    // 拦截坐姿出画导致髋点被误估到肩部上方或与肩重合的异常帧
+    if (hpMidY - shMidY < 0.05) {
+      this.enhStreakMs = 0;
+      return null;
+    }
     const torsoLen = Math.hypot(shMidX - hpMidX, shMidY - hpMidY);
     if (torsoLen < 0.08) {
       return null;
@@ -432,9 +468,16 @@ export class ShrugMonitor {
     const shWidthRatio = shWidth / torsoLen;
     const asymRatio = Math.abs(ls.y - rs.y) / torsoLen;
 
-    // 侧平举温和肩肱节律补偿（实测真人不耸肩外展至 85° 时肩上提仅 1-3%，真耸肩达 10-11%）
+    // 全部上举/外展类动作温和肩肱节律补偿（抬臂时锁骨与肩峰自然上回旋）
     let abductFactor = 0;
-    if (exId === 'db-lateral-raise') {
+    const isOverheadOrFront =
+      exId === 'db-front-raise' || exId === 'machine-shoulder-press';
+    const isRaiseOrFly =
+      exId === 'db-lateral-raise' ||
+      exId === 'db-bent-rear-delt-fly' ||
+      exId === 'face-pull' ||
+      exId === 'reverse-pec-deck';
+    if (isRaiseOrFly || isOverheadOrFront) {
       const le = landmarks[13];
       const re = landmarks[14];
       if (le && re && Math.min(le.visibility, re.visibility) >= 0.45) {
@@ -476,8 +519,10 @@ export class ShrugMonitor {
     const yawShift = Math.abs(shWidthRatio - baseShWidthRatio);
     const asymDelta = asymRatio - baseAsym;
 
-    const effNeckDrop = rawNeckDrop - 0.08 * abductFactor;
-    const effShRise = shRise - 0.02 * abductFactor;
+    const neckComp = isOverheadOrFront ? 0.13 : isRaiseOrFly ? 0.1 : 0;
+    const riseComp = isOverheadOrFront ? 0.048 : isRaiseOrFly ? 0.036 : 0;
+    const effNeckDrop = rawNeckDrop - neckComp * abductFactor;
+    const effShRise = shRise - riseComp * abductFactor;
 
     const headNotNodding = headDrop < 0.055 && shRise > headDrop * 1.15;
     const bilateralShrug = effNeckDrop >= 0.16 && effShRise >= 0.045 && headNotNodding;
@@ -487,14 +532,24 @@ export class ShrugMonitor {
       effShRise >= 0.025 &&
       headDrop < 0.055 &&
       yawShift < 0.14;
-    const isZoomOrTurn = zoomRatio > 1.2 || yawShift > 0.22;
+    const isZoomOrTurn = zoomRatio > 1.2 || zoomRatio < 0.8 || yawShift > 0.22;
     const isShrugFrame = !isZoomOrTurn && (bilateralShrug || unilateralShrug);
 
-    // 分离更新基线：低头不污染 baseNeck；走近镜头/转身时主动跟随避免锁死；真耸肩时冻结基线
-    if (!baseReady || isZoomOrTurn || (effNeckDrop < 0.1 && abductFactor < 0.25)) {
+    // 防止开场抬头/后退建完基线后永久锁死：若连续冻结超过 5s 自动允许基线缓慢解冻跟随
+    const canUpdateBase =
+      !baseReady || isZoomOrTurn || (!isShrugFrame && effNeckDrop < 0.12 && abductFactor < 0.25);
+    if (canUpdateBase) {
+      this.enhFrozenSinceMs = null;
+    } else if (this.enhFrozenSinceMs === null) {
+      this.enhFrozenSinceMs = nowMs;
+    }
+    const longFrozen = this.enhFrozenSinceMs !== null && nowMs - this.enhFrozenSinceMs > 5000;
+
+    // 分离更新基线：低头不污染 baseNeck；走近/远离镜头或转身时主动跟随避免锁死；真耸肩时冻结基线
+    if (!baseReady || isZoomOrTurn || longFrozen || (effNeckDrop < 0.1 && abductFactor < 0.25)) {
       pushTimed(this.enhNeckBuf, neckRatio, nowMs, maxBaselineSamples, baselineSpanMs);
     }
-    if (!baseReady || isZoomOrTurn || (!isShrugFrame && effNeckDrop < 0.12 && abductFactor < 0.25)) {
+    if (canUpdateBase || longFrozen) {
       pushTimed(this.enhShYBuf, shMidY, nowMs, maxBaselineSamples, baselineSpanMs);
       pushTimed(this.enhFaceYBuf, faceY, nowMs, maxBaselineSamples, baselineSpanMs);
       pushTimed(this.enhTorsoLenBuf, torsoLen, nowMs, maxBaselineSamples, baselineSpanMs);
@@ -504,6 +559,10 @@ export class ShrugMonitor {
     }
 
     if (!baseReady) {
+      return null;
+    }
+    if (suppressPulldownAlert) {
+      this.enhStreakMs = 0;
       return null;
     }
 
@@ -521,8 +580,8 @@ export class ShrugMonitor {
 
     this.enhStreakMs = isShrugFrame ? this.enhStreakMs + dtMs : 0;
 
-    // 连续确认 220ms（30fps 约 7 帧，15fps 约 4 帧），兼顾路演即时感与抗单帧抖动
-    if (this.enhStreakMs < 220) {
+    // 连续确认 260ms（30fps 约 8 帧，15fps 约 4 帧），兼顾即时感与抗单帧抖动
+    if (this.enhStreakMs < 260) {
       return null;
     }
 

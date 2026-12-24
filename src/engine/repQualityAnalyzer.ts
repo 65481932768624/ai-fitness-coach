@@ -10,9 +10,21 @@
  */
 
 import { PAIRS, TRIPLES } from '../constants/landmarks';
-import type { Landmark } from '../types/pose';
+import type { JointRule } from '../types/exercise';
+import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
 import { SideSelector, tripleForSide } from '../utils/sideResolver';
-import { calcJointAngle, calcVerticalAngle, getVideoAspectRatio } from './angleCalculator';
+import {
+  calcJointAngle,
+  calcJointAngle3D,
+  calcVerticalAngle,
+  getVideoAspectRatio,
+} from './angleCalculator';
+import {
+  calcFrontCurlProxyAngle,
+  isUprightTorsoValid,
+  measureSegmentRatio2D,
+  medianOf,
+} from './angleGuards';
 import { ConfidenceGate } from './confidenceGate';
 import { PRIORITY_FIVE_IDS } from './featureExtractor';
 import { calcKneeValgusRatio2D, detectCameraView } from './pose3d';
@@ -48,8 +60,12 @@ interface CycleState {
   minKneeValgus: number;
   hasFrontView: boolean;
   hasNonSideView: boolean;
-  // 3 帧滑动平滑避免单帧毛刺触发折返
+  // 3 帧中位数缓冲避免单帧毛刺触发折返或 158°–179° 伪极值
   angleBuf: number[];
+  torsoLeanBuf: number[];
+  upperArmBuf: number[];
+  shoulderAngleBuf: number[];
+  kneeValgusBuf: number[];
 }
 
 function emptyState(): CycleState {
@@ -66,7 +82,17 @@ function emptyState(): CycleState {
     hasFrontView: false,
     hasNonSideView: false,
     angleBuf: [],
+    torsoLeanBuf: [],
+    upperArmBuf: [],
+    shoulderAngleBuf: [],
+    kneeValgusBuf: [],
   };
+}
+
+function pushMedian3(buf: number[], v: number): number {
+  buf.push(v);
+  if (buf.length > 3) buf.shift();
+  return medianOf(buf);
 }
 
 export class RepQualityAnalyzer {
@@ -86,19 +112,24 @@ export class RepQualityAnalyzer {
 
   /**
    * 每帧输入平滑后 2D 关键点；当一次动作周期（含半程折返）结束时返回评估结果，否则返回 null。
+   * @param adaptedRules 可选：传入体型/5秒个人标定后的规则集，使半程门槛与个人 ROM 保持一致
    */
   push(
     exerciseId: string,
     landmarks: Landmark[],
     nowMs: number,
+    adaptedRules?: JointRule[],
+    worldLandmarks?: Landmark[],
   ): RepCycleAssessment | null {
     if (!this.supports(exerciseId) || landmarks.length < 33) {
       return null;
     }
 
-    const side = this.selector.resolve(landmarks);
+    const focus = exerciseId === 'barbell-squat' ? 'lower' : 'upper';
+    const side = this.selector.resolve(landmarks, focus);
     const aspect = getVideoAspectRatio();
-    const view = detectCameraView(landmarks, aspect);
+    const validWorld = hasValidWorldLandmarks(worldLandmarks) ? worldLandmarks : undefined;
+    const view = detectCameraView(landmarks, aspect, validWorld);
 
     const baseTriple =
       exerciseId === 'barbell-squat'
@@ -119,22 +150,37 @@ export class RepQualityAnalyzer {
       return null;
     }
 
+    const measureMain = (t: { a: number; b: number; c: number }): number => {
+      if (exerciseId === 'db-curl' && view === 'front') {
+        const proxy = calcFrontCurlProxyAngle(landmarks, t, aspect, view);
+        if (proxy !== null) return proxy;
+      }
+      if (exerciseId === 'barbell-squat' && view === 'front' && validWorld) {
+        const ang3 = calcJointAngle3D(validWorld, t);
+        if (Number.isFinite(ang3) && ang3 > 0) return ang3;
+      }
+      return calcJointAngle(landmarks, t);
+    };
+
     const isIncreasing = exerciseId === 'db-lateral-raise';
     let rawAngle: number;
     if (primaryValid && otherValid) {
-      const a1 = calcJointAngle(landmarks, primaryTriple);
-      const a2 = calcJointAngle(landmarks, otherTriple);
-      // 取更活跃（发力幅度更大）的一侧驱动周期，保证仅练右手或交替弯举也能完整追踪
-      rawAngle = isIncreasing ? Math.max(a1, a2) : Math.min(a1, a2);
+      const r1 = measureSegmentRatio2D(landmarks, primaryTriple, aspect).secondOverFirst;
+      const r2 = measureSegmentRatio2D(landmarks, otherTriple, aspect).secondOverFirst;
+      if (r1 >= 0.55 && r2 < 0.28) {
+        rawAngle = measureMain(primaryTriple);
+      } else if (r2 >= 0.55 && r1 < 0.28) {
+        rawAngle = measureMain(otherTriple);
+      } else {
+        const a1 = measureMain(primaryTriple);
+        const a2 = measureMain(otherTriple);
+        // 取更活跃（发力幅度更大）的一侧驱动周期，保证仅练右手或交替弯举也能完整追踪
+        rawAngle = isIncreasing ? Math.max(a1, a2) : Math.min(a1, a2);
+      }
     } else {
-      rawAngle = calcJointAngle(landmarks, primaryValid ? primaryTriple : otherTriple);
+      rawAngle = measureMain(primaryValid ? primaryTriple : otherTriple);
     }
-    this.state.angleBuf.push(rawAngle);
-    if (this.state.angleBuf.length > 3) {
-      this.state.angleBuf.shift();
-    }
-    const angle =
-      this.state.angleBuf.reduce((s, v) => s + v, 0) / this.state.angleBuf.length;
+    const angle = pushMedian3(this.state.angleBuf, rawAngle);
     const startEnterThreshold =
       exerciseId === 'barbell-squat'
         ? 146
@@ -142,15 +188,19 @@ export class RepQualityAnalyzer {
           ? 42
           : exerciseId === 'benchpress'
             ? 130
-            : 136; // curl & pulldown
+            : exerciseId === 'db-curl'
+              ? 133
+              : 136; // pulldown
     const startExitThreshold =
       exerciseId === 'barbell-squat'
         ? 150
         : exerciseId === 'db-lateral-raise'
-          ? 34
+          ? 36
           : exerciseId === 'benchpress'
             ? 136
-            : 140;
+            : exerciseId === 'db-curl'
+              ? 135
+              : 140;
 
     if (!this.state.active) {
       const entered = isIncreasing
@@ -168,11 +218,15 @@ export class RepQualityAnalyzer {
         this.state.minKneeValgus = 100;
         this.state.hasFrontView = view === 'front';
         this.state.hasNonSideView = view !== 'side';
+        this.state.torsoLeanBuf = [];
+        this.state.upperArmBuf = [];
+        this.state.shoulderAngleBuf = [];
+        this.state.kneeValgusBuf = [];
       }
       return null;
     }
 
-    // 动作进行中：更新极值与附属姿态指标
+    // 动作进行中：更新极值与附属姿态指标（全部经 3 帧中位数过滤，拦截单帧 158°–179° 伪极值）
     const isMoreExtreme = isIncreasing
       ? angle > this.state.extremeAngle
       : angle < this.state.extremeAngle;
@@ -184,18 +238,29 @@ export class RepQualityAnalyzer {
     if (view !== 'side') this.state.hasNonSideView = true;
 
     const torsoPair = tripleForSide(PAIRS.LEFT_TORSO_AXIS, side);
-    if (this.gate.isTripleValid(landmarks, torsoPair)) {
+    if (
+      this.gate.isTripleValid(landmarks, torsoPair) &&
+      isUprightTorsoValid(landmarks, torsoPair, aspect)
+    ) {
       const lean = calcVerticalAngle(landmarks[torsoPair.a], landmarks[torsoPair.b]);
-      if (lean > this.state.maxTorsoLean) this.state.maxTorsoLean = lean;
+      if (lean <= 90) {
+        const medLean = Math.round(pushMedian3(this.state.torsoLeanBuf, lean));
+        if (medLean > this.state.maxTorsoLean) this.state.maxTorsoLean = medLean;
+      }
     }
 
     if (exerciseId === 'db-curl') {
       const armPair = tripleForSide(PAIRS.LEFT_UPPER_ARM, side);
+      let frameArm = 0;
+      let hasArm = false;
       if (this.gate.isTripleValid(landmarks, armPair)) {
         const armAng = calcVerticalAngle(landmarks[armPair.a], landmarks[armPair.b]);
-        if (armAng > this.state.maxUpperArm) this.state.maxUpperArm = armAng;
+        if (armAng <= 110) {
+          frameArm = armAng;
+          hasArm = true;
+        }
       }
-      if (view !== 'side') {
+      if (view === 'front') {
         const otherArmPair = tripleForSide(PAIRS.LEFT_UPPER_ARM, otherSide);
         if (
           this.gate.isTripleValid(landmarks, otherArmPair) &&
@@ -205,16 +270,26 @@ export class RepQualityAnalyzer {
             landmarks[otherArmPair.a],
             landmarks[otherArmPair.b],
           );
-          if (otherArmAng > this.state.maxUpperArm) this.state.maxUpperArm = otherArmAng;
+          if (otherArmAng <= 110 && (!hasArm || otherArmAng > frameArm)) {
+            frameArm = otherArmAng;
+            hasArm = true;
+          }
         }
+      }
+      if (hasArm) {
+        const medArm = Math.round(pushMedian3(this.state.upperArmBuf, frameArm));
+        if (medArm > this.state.maxUpperArm) this.state.maxUpperArm = medArm;
       }
     }
 
-    if (exerciseId === 'benchpress') {
+    if (exerciseId === 'benchpress' && angle <= 105 && (view === 'front' || Boolean(validWorld))) {
       const shTriple = tripleForSide(TRIPLES.LEFT_ARM_TORSO, side);
       if (this.gate.isTripleValid(landmarks, shTriple)) {
-        const shAng = calcJointAngle(landmarks, shTriple);
-        if (shAng > this.state.maxShoulderAngle) this.state.maxShoulderAngle = shAng;
+        const shAng = validWorld
+          ? calcJointAngle3D(validWorld, shTriple)
+          : calcJointAngle(landmarks, shTriple);
+        const medSh = Math.round(pushMedian3(this.state.shoulderAngleBuf, shAng));
+        if (medSh > this.state.maxShoulderAngle) this.state.maxShoulderAngle = medSh;
       }
     }
 
@@ -226,7 +301,8 @@ export class RepQualityAnalyzer {
         this.gate.isTripleValid(landmarks, ankles)
       ) {
         const kv = calcKneeValgusRatio2D(landmarks, aspect);
-        if (kv < this.state.minKneeValgus) this.state.minKneeValgus = kv;
+        const medKv = pushMedian3(this.state.kneeValgusBuf, kv);
+        if (medKv < this.state.minKneeValgus) this.state.minKneeValgus = medKv;
       }
     }
 
@@ -243,8 +319,8 @@ export class RepQualityAnalyzer {
     const snap = { ...this.state };
     this.state.active = false;
 
-    // 过滤极短噪声抖动（< 350ms 或幅度 < 14°）
-    if (durationMs < 350 || excursion < 14 || nowMs - this.lastEmitMs < 550) {
+    // 过滤极短噪声抖动（< 350ms 或幅度 < 14°；1200ms 周期冷却避免连续抖动刷屏）
+    if (durationMs < 350 || excursion < 14 || nowMs - this.lastEmitMs < 1200) {
       return null;
     }
     this.lastEmitMs = nowMs;
@@ -255,8 +331,13 @@ export class RepQualityAnalyzer {
     const issues: RepQualityIssue[] = [];
     let isHalfRep = false;
 
+    const findRange = (ruleId: string): [number, number] | undefined =>
+      adaptedRules?.find((r) => r.id === ruleId)?.targetRange;
+
     if (exerciseId === 'barbell-squat') {
-      if (ext > 115) {
+      const adapted = findRange('knee-depth');
+      const squatMax = adapted ? adapted[1] : 115;
+      if (ext > squatMax) {
         isHalfRep = true;
         issues.push({
           ruleId: 'knee-depth',
@@ -264,17 +345,19 @@ export class RepQualityAnalyzer {
           severity: 'error',
           message: `刚才只蹲到 ${ext}°，深度不够，再往下坐让大腿接近平行`,
           actualValue: ext,
-          targetRange: [45, 115],
+          targetRange: adapted ?? [45, 115],
         });
       }
-      if (snap.maxTorsoLean > 44) {
+      const leanAdapted = findRange('torso-lean');
+      const squatLeanMax = leanAdapted ? Math.max(44, leanAdapted[1] + 4) : 44;
+      if (snap.maxTorsoLean > squatLeanMax) {
         issues.push({
           ruleId: 'torso-lean',
           label: '躯干前倾',
           severity: 'warn',
           message: `下蹲躯干前倾太大（${snap.maxTorsoLean}°），胸口抬起来`,
           actualValue: snap.maxTorsoLean,
-          targetRange: [10, 40],
+          targetRange: leanAdapted ?? [10, 40],
         });
       }
       if (snap.hasFrontView && snap.minKneeValgus < 82) {
@@ -288,7 +371,10 @@ export class RepQualityAnalyzer {
         });
       }
     } else if (exerciseId === 'db-lateral-raise') {
-      if (ext < 72) {
+      const adapted = findRange('arm-height');
+      const raiseMin = adapted ? Math.max(58, adapted[0] - 8) : 72;
+      const raiseMax = adapted ? adapted[1] + 7 : 112;
+      if (ext < raiseMin) {
         isHalfRep = true;
         issues.push({
           ruleId: 'arm-height',
@@ -296,16 +382,16 @@ export class RepQualityAnalyzer {
           severity: 'error',
           message: `刚才只抬到 ${ext}°，没抬到肩高，再抬平一点`,
           actualValue: ext,
-          targetRange: [80, 105],
+          targetRange: adapted ?? [80, 105],
         });
-      } else if (ext > 112) {
+      } else if (ext > raiseMax) {
         issues.push({
           ruleId: 'arm-height',
           label: '抬起高度',
           severity: 'warn',
           message: `刚才抬太高了（${ext}°），到肩高就停，避免斜方肌抢力`,
           actualValue: ext,
-          targetRange: [80, 105],
+          targetRange: adapted ?? [80, 105],
         });
       }
       if (goPhaseMs > 200 && returnPhaseMs > 0 && returnPhaseMs < goPhaseMs * 0.52 && returnPhaseMs < 420) {
@@ -319,7 +405,10 @@ export class RepQualityAnalyzer {
         });
       }
     } else if (exerciseId === 'db-curl') {
-      if (ext > 95) {
+      const adapted = findRange('curl-top');
+      // 直接尊重 RuleEngine / 个人体型标定后的上界，不再倒扣 10° 或硬钳位在 100°
+      const curlMax = adapted ? adapted[1] : 90;
+      if (ext > curlMax) {
         isHalfRep = true;
         issues.push({
           ruleId: 'curl-top',
@@ -327,7 +416,7 @@ export class RepQualityAnalyzer {
           severity: 'error',
           message: `刚才只弯到 ${ext}°，弯举幅度不够，收到肩前再下放`,
           actualValue: ext,
-          targetRange: [28, 100],
+          targetRange: adapted ?? [28, 90],
         });
       }
       if (snap.maxUpperArm > 38) {
@@ -350,7 +439,13 @@ export class RepQualityAnalyzer {
           targetRange: [0, 18],
         });
       }
-      if (goPhaseMs > 200 && returnPhaseMs > 0 && returnPhaseMs < goPhaseMs * 0.52 && returnPhaseMs < 420) {
+      if (
+        ext >= 20 &&
+        goPhaseMs > 200 &&
+        returnPhaseMs > 0 &&
+        returnPhaseMs < goPhaseMs * 0.52 &&
+        returnPhaseMs < 420
+      ) {
         issues.push({
           ruleId: 'tempo-lowering',
           label: '下放控制',
@@ -361,7 +456,9 @@ export class RepQualityAnalyzer {
         });
       }
     } else if (exerciseId === 'benchpress') {
-      if (ext > 105) {
+      const adapted = findRange('bar-depth');
+      const benchMax = adapted ? adapted[1] : 105;
+      if (ext > benchMax) {
         isHalfRep = true;
         issues.push({
           ruleId: 'bar-depth',
@@ -369,10 +466,10 @@ export class RepQualityAnalyzer {
           severity: 'error',
           message: `刚才只下放到 ${ext}°，没下到位，稳稳下到下胸再推`,
           actualValue: ext,
-          targetRange: [45, 105],
+          targetRange: adapted ?? [45, 105],
         });
       }
-      if (snap.hasFrontView && snap.maxShoulderAngle > 98) {
+      if (snap.maxShoulderAngle > 98) {
         issues.push({
           ruleId: 'shoulder-angle',
           label: '大臂夹角',
@@ -383,7 +480,9 @@ export class RepQualityAnalyzer {
         });
       }
     } else if (exerciseId === 'wide-pulldown') {
-      if (ext > 102) {
+      const adapted = findRange('elbow-contraction');
+      const pullMax = adapted ? adapted[1] + 3 : 98;
+      if (ext > pullMax) {
         isHalfRep = true;
         issues.push({
           ruleId: 'elbow-contraction',
@@ -391,7 +490,7 @@ export class RepQualityAnalyzer {
           severity: 'error',
           message: `刚才只拉到 ${ext}°，没拉到上胸，手肘再往下收`,
           actualValue: ext,
-          targetRange: [65, 95],
+          targetRange: adapted ?? [65, 95],
         });
       }
       if (snap.maxTorsoLean > 22) {

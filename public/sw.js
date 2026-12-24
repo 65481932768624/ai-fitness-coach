@@ -27,7 +27,7 @@
  * 部署新版本时改这个常量即可。
  */
 
-const CACHE_VERSION = 'v17';
+const CACHE_VERSION = 'v25';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;
 const MODEL_CACHE = `model-${CACHE_VERSION}`;
 const STATIC_CACHE = `static-${CACHE_VERSION}`;

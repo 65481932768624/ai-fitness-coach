@@ -1,17 +1,18 @@
+import type { CapacitorConfig } from '@capacitor/cli';
+
 /**
- * Capacitor 原生手机端 App 打包配置（Android APK / iOS App）。
+ * 《态界 · FormEdge》v2.0 原生 Android APK / iOS App 打包配置。
  *
- * 使用步骤：
+ * 打包流：
  *   1. npm run build:mobile
- *   2. npx @capacitor/cli add android   (或 add ios)
- *   3. npx @capacitor/cli sync
- *   4. npx @capacitor/cli open android  (在 Android Studio 一键出 APK)
+ *   2. npx cap sync android
+ *   3. android\gradlew.bat assembleDebug
  */
-const config = {
-  appId: 'com.aifitness.coach',
-  appName: 'AI健身教练',
+const config: CapacitorConfig = {
+  appId: 'com.formedge.fitness',
+  appName: '态界 FormEdge',
   webDir: 'dist',
-  bundledWebRuntime: false,
+  backgroundColor: '#F4F7FB',
   server: {
     androidScheme: 'https',
     cleartext: false,
@@ -19,11 +20,13 @@ const config = {
   android: {
     allowMixedContent: false,
     captureInput: true,
+    backgroundColor: '#F4F7FB',
     webContentsDebuggingEnabled: false,
   },
   ios: {
     contentInset: 'automatic',
     allowsLinkPreview: false,
+    backgroundColor: '#F4F7FB',
   },
 };
 

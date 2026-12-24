@@ -6,7 +6,7 @@
  * 往下回到纸白：四项指标用分隔线分栏（不是四张卡），问题清单回归列表。
  */
 
-import { ArrowRight, Home, RotateCcw, TrendingUp } from 'lucide-react';
+import { ArrowRight, Coffee, Home, RotateCcw, TrendingUp } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Layout } from '../components/Layout';
 import { trainingStore } from '../store/trainingStore';
@@ -83,62 +83,60 @@ export function ResultPage(): JSX.Element {
           </span>
         </div>
 
-        {/* 完成度卡 */}
-        <section className="card-deep grain top-sheen mt-6 px-6 py-8 sm:px-10 sm:py-9">
-          <div className="absolute inset-0 bg-[radial-gradient(80%_120%_at_100%_0%,rgba(95,227,216,.10),transparent_60%)]" />
+        {/* 完成度卡：冰晶瓷白高光卡 + 液态天青薄荷进度条 */}
+        <section className="card-aero-glow relative mt-5 overflow-hidden bg-hero-scene px-6 py-7 sm:px-9 sm:py-8">
           <div className="relative">
-            <div className="grid gap-7 lg:grid-cols-[1fr_320px] lg:items-center">
+            <div className="grid gap-6 lg:grid-cols-[1fr_320px] lg:items-center">
               <div>
                 <div className="flex items-baseline gap-2.5">
-                  <span className="text-[15px] text-white/65">完成度</span>
-                  <span className="num text-[52px] font-semibold leading-none tracking-tight text-lime sm:text-[62px]">
+                  <span className="text-[15px] font-medium text-ink-500">完成度</span>
+                  <span className="num bg-aqua-bar bg-clip-text text-[54px] font-bold leading-none tracking-tight text-transparent sm:text-[64px]">
                     {summary.avgScore}
                   </span>
-                  <span className="text-[20px] font-medium text-lime/80">%</span>
+                  <span className="text-[20px] font-bold text-mint">%</span>
                 </div>
-                <p className="mt-4 max-w-[380px] text-[13px] leading-[1.8] text-white/60">
+                <p className="mt-3 max-w-[380px] text-[13px] leading-[1.8] text-ink-600">
                   {verdict}
                 </p>
               </div>
 
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
-                <div className="flex items-center justify-between rounded-2xl border border-white/[.10] bg-white/[.06] px-4 py-3 backdrop-blur-md">
+                <div className="flex items-center justify-between rounded-2xl border border-slate-900/[.06] bg-white/90 px-4 py-3 shadow-soft">
                   <div>
-                    <p className="text-[9.5px] uppercase tracking-[.16em] text-white/40">动作质量</p>
-                    <p className="num mt-1 text-[17px] font-medium text-white">{quality}%</p>
+                    <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-ink-400">动作质量</p>
+                    <p className="num mt-1 text-[18px] font-bold text-ink-900">{quality}%</p>
                   </div>
-                  <ArrowRight size={15} className="text-lime/70" />
+                  <ArrowRight size={15} className="text-mint" />
                 </div>
-                <div className="flex items-center justify-between rounded-2xl border border-white/[.10] bg-white/[.06] px-4 py-3 backdrop-blur-md">
+                <div className="flex items-center justify-between rounded-2xl border border-slate-900/[.06] bg-white/90 px-4 py-3 shadow-soft">
                   <div>
-                    <p className="text-[9.5px] uppercase tracking-[.16em] text-white/40">
+                    <p className="text-[10px] font-semibold uppercase tracking-[.14em] text-ink-400">
                       {isHold ? '达标时长' : '达标次数'}
                     </p>
-                    <p className="num mt-1 text-[17px] font-medium text-white">
+                    <p className="num mt-1 text-[18px] font-bold text-ink-900">
                       {isHold
                         ? formatPercent(summary.passRate ?? 0)
                         : `${summary.passReps}/${summary.totalReps}`}
                     </p>
                   </div>
-                  <ArrowRight size={15} className="text-lime/70" />
+                  <ArrowRight size={15} className="text-azure" />
                 </div>
               </div>
             </div>
 
-            {/* 进度条 */}
-            <div className="mt-7 flex items-center gap-3">
-              <span className="num text-[10px] text-white/30">00:00</span>
-              <div className="relative h-[3px] flex-1 rounded-full bg-white/[.10]">
+            {/* 液态天青薄荷进度条 */}
+            <div className="mt-6 flex items-center gap-3">
+              <span className="num text-[10.5px] text-ink-400">00:00</span>
+              <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-[#E4ECF5]">
                 <div
-                  className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-aqua/70 to-lime"
-                  style={{ width: `${Math.max(6, Math.min(100, quality))}%` }}
-                />
-                <span
-                  className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-lime shadow-[0_0_0_3px_rgba(201,242,107,.18)]"
-                  style={{ left: `calc(${Math.max(6, Math.min(100, quality))}% - 4px)` }}
+                  className="absolute inset-y-0 left-0 rounded-full"
+                  style={{
+                    width: `${Math.max(6, Math.min(100, quality))}%`,
+                    backgroundImage: 'linear-gradient(90deg, #4B8BF5 0%, #38BDF8 50%, #3EE8BC 100%)',
+                  }}
                 />
               </div>
-              <span className="num text-[10px] text-white/30">
+              <span className="num text-[10.5px] text-ink-400">
                 {formatDuration(summary.durationMs)}
               </span>
             </div>
@@ -187,10 +185,10 @@ export function ResultPage(): JSX.Element {
             */}
           {summary.errorVerdict ? (
             <p
-              className={`mt-5 rounded-card px-5 py-4 text-[12.5px] ${
+              className={`mt-5 rounded-card border px-5 py-4 text-[12.5px] leading-relaxed ${
                 summary.categoryBreakdown?.safety
-                  ? 'bg-[#FDECEC] text-[#A63A3A]'
-                  : 'bg-paper-soft text-ink-600'
+                  ? 'border-coral/25 bg-coral/10 text-coral'
+                  : 'border-slate-900/[.06] bg-paper-soft text-ink-700'
               }`}
             >
               {summary.errorVerdict}
@@ -198,8 +196,8 @@ export function ResultPage(): JSX.Element {
           ) : null}
 
           {summary.topIssues.length === 0 ? (
-            <p className="mt-5 rounded-card bg-lime-tint px-5 py-4 text-[12.5px] text-[#5E7A25]">
-              本次没有明显问题，动作很标准。
+            <p className="mt-5 rounded-card border border-mint/25 bg-mint/10 px-5 py-4 text-[12.5px] font-medium text-mint">
+              本次没有明显问题，动作非常标准！建议 30 分钟内补充 25–35g 优质蛋白促进肌肉修复。
             </p>
           ) : (
             <ul className="mt-3">
@@ -228,11 +226,19 @@ export function ResultPage(): JSX.Element {
         <div className="mt-8 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            className="btn-dark px-6"
+            className="btn-lime px-6"
             onClick={() => navigate(`/training/${summary.exerciseId}`)}
           >
             <RotateCcw size={15} />
             再练一次
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-azure/25 bg-azure/10 px-5 py-3 text-[13.5px] font-semibold text-azure transition hover:bg-azure/15 active:scale-[0.97]"
+            onClick={() => navigate('/nutrition')}
+          >
+            <Coffee size={14} />
+            练后营养补给
           </button>
           <button type="button" className="btn-ghost" onClick={() => navigate('/exercises')}>
             换个动作

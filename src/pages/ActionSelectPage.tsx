@@ -1,223 +1,209 @@
 /**
- * ActionSelectPage —— 动作库（参考第 3 张图样式）。
+ * ActionSelectPage —— 《态界 · FormEdge》v2.1 冰晶瓷白动作库（严格对齐 33 个实测精校动作）。
  *
- * 布局结构：
- * - 顶部：搜索动作入口（跳 /search）+ 计划/自建快捷图标按钮；
- * - 左侧：竖向部位分类栏（胸 / 背 / 腿 / 臀部 / 肩 / 二头 / 三头 / 核心，带蓝色选中指示条）；
- * - 右侧：上方横向器材筛选胶囊（全部 / 器械 / 哑铃 / 杠铃 / 绳索 / 徒手）+ 两列纯白底解剖插图卡片网格；
- * - 交互：点击任意动作卡片 → 跳转到「动作演示页」(/exercise/:exerciseId) → 再点击「去训练」进入训练页。
+ * 设计亮点：
+ * 1. 严格保留「删除顶部横向器械选择栏」要求，视觉更通透聚焦；
+ * 2. 3D 白色背景解剖人物图与纯白瓷白卡片零边框无缝融为一体，旗舰 3D 动作配薄荷冰晶微光边框；
+ * 3. 左侧竖向部位导航（全部 / 胸 / 背 / 腿 / 臀部 / 肩 / 二头 / 三头 / 核心）+ 天青薄荷指示条；
+ * 4. 60fps content-visibility: auto 零卡顿滚动。
  */
 
-import { useMemo, useState } from 'react';
-import { Compass, Plus, Search } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Compass, Plus, Search, Zap } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ExerciseAnatomicalIllustration } from '../components/ExerciseAnatomicalIllustration';
 import { Layout } from '../components/Layout';
 import { EXERCISE_LIST } from '../exercises';
 import type { ExerciseConfig } from '../types/exercise';
 import {
-  EQUIPMENT_TABS,
   getExerciseMedia,
   LIBRARY_PART_TABS,
-  resolveEquipmentKey,
   resolveLibraryPart,
-  type EquipmentKey,
   type LibraryPartKey,
 } from '../utils/exerciseMedia';
+import { spawnTapRipple, triggerHaptic } from '../utils/haptics';
 
 export function ActionSelectPage(): JSX.Element {
   const navigate = useNavigate();
-  const [part, setPart] = useState<LibraryPartKey>('all');
-  const [equipment, setEquipment] = useState<EquipmentKey>('all');
+  const [searchParams] = useSearchParams();
+  const initialPart = (searchParams.get('part') as LibraryPartKey | null) ?? 'all';
+  const validInitial: LibraryPartKey = LIBRARY_PART_TABS.some((t) => t.key === initialPart)
+    ? initialPart
+    : 'all';
 
-  /** 当前部位下的动作列表（用于动态计算该部位可用器材胶囊，避免点到空列表） */
-  const partExercises = useMemo(() => {
-    const base =
+  const [part, setPart] = useState<LibraryPartKey>(validInitial);
+
+  // 同步外部跳转（例如从首页肌群热力图跳转 /exercises?part=chest）
+  useEffect(() => {
+    setPart(validInitial);
+  }, [validInitial]);
+
+  const partCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: EXERCISE_LIST.length };
+    for (const ex of EXERCISE_LIST) {
+      const p = resolveLibraryPart(ex);
+      counts[p] = (counts[p] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
+
+  const filtered = useMemo(() => {
+    const list =
       part === 'all'
         ? EXERCISE_LIST
-        : EXERCISE_LIST.filter((e) => resolveLibraryPart(e) === part);
-    // 有专属 3D 演示的动作（哑铃侧平举、哑铃弯举）置前展示，方便快速体验
-    return [...base].sort((a, b) => {
-      const a3d = getExerciseMedia(a.id)?.has3DDemo ? 1 : 0;
-      const b3d = getExerciseMedia(b.id)?.has3DDemo ? 1 : 0;
-      return b3d - a3d;
+        : EXERCISE_LIST.filter((ex) => resolveLibraryPart(ex) === part);
+
+    return [...list].sort((a, b) => {
+      const a3d = getExerciseMedia(a.id)?.has3DDemo ? 2 : getExerciseMedia(a.id)?.cardImage ? 1 : 0;
+      const b3d = getExerciseMedia(b.id)?.has3DDemo ? 2 : getExerciseMedia(b.id)?.cardImage ? 1 : 0;
+      if (b3d !== a3d) return b3d - a3d;
+      return 0;
     });
   }, [part]);
 
-  /** 当前部位中实际存在的器材标签 */
-  const availableEquipments = useMemo(() => {
-    const present = new Set<EquipmentKey>(['all']);
-    for (const ex of partExercises) {
-      present.add(resolveEquipmentKey(ex));
-    }
-    return EQUIPMENT_TABS.filter((tab) => present.has(tab.key));
-  }, [partExercises]);
-
-  /** 切换部位时若当前器材在新部位不存在则自动回退到「全部」 */
-  const effectiveEquipment: EquipmentKey = availableEquipments.some((t) => t.key === equipment)
-    ? equipment
-    : 'all';
-
-  const list = useMemo(() => {
-    if (effectiveEquipment === 'all') {
-      return partExercises;
-    }
-    return partExercises.filter((e) => resolveEquipmentKey(e) === effectiveEquipment);
-  }, [partExercises, effectiveEquipment]);
-
-  const activePartLabel =
-    LIBRARY_PART_TABS.find((t) => t.key === part)?.label ?? '全部';
-  const activeEqLabel =
-    EQUIPMENT_TABS.find((t) => t.key === effectiveEquipment)?.label ?? '全部';
-
   const handleSelect = (exercise: ExerciseConfig): void => {
-    if (!exercise.supported) {
-      return;
-    }
+    if (!exercise.supported) return;
     navigate(`/exercise/${exercise.id}`);
   };
 
+  const activePartLabel = LIBRARY_PART_TABS.find((t) => t.key === part)?.label ?? '全部';
+
   return (
-    <Layout>
-      <div className="-mx-4 -mt-4 flex min-h-[calc(100vh-56px)] flex-col bg-[#F5F6FA] sm:mx-0 sm:mt-0 sm:min-h-[calc(100vh-140px)] sm:overflow-hidden sm:rounded-[22px] sm:border sm:border-black/[.06]">
-        {/* 顶部搜索行（对齐参考图顶栏） */}
-        <div className="flex items-center gap-2.5 bg-white px-3.5 py-3 shadow-[0_1px_0_rgba(15,23,42,.05)] sm:px-5">
+    <Layout flush>
+      <div className="mx-auto flex min-h-[calc(100vh-116px)] max-w-[1160px] flex-col">
+        {/* 顶部轻柔冰晶搜索栏（仿参考图 Explore exercises...，无器械栏！） */}
+        <div className="flex items-center gap-2 border-b border-slate-900/[.06] bg-[#F4F7FB]/95 px-3.5 py-2.5 sm:px-5">
           <button
             type="button"
             onClick={() => navigate('/search')}
             aria-label="前往搜索动作"
-            className="flex h-10 flex-1 items-center justify-between rounded-xl bg-[#F4F5F8] px-3.5 text-left text-[14px] text-[#9AA0AC] transition active:bg-[#EBEEF4]"
+            className="flex h-10 flex-1 items-center gap-2.5 rounded-2xl bg-[#E8EFF6] px-3.5 text-left text-[13.5px] text-ink-500 transition hover:bg-[#E0E9F3] active:scale-[0.99]"
           >
-            <span>搜索动作</span>
-            <Search size={18} className="text-[#3A3F4B]" strokeWidth={2} />
+            <Search size={16} className="shrink-0 text-ink-400" strokeWidth={2.2} />
+            <span className="truncate">搜索 {EXERCISE_LIST.length} 个精校动作…</span>
           </button>
 
           <Link
             to="/plans"
-            aria-label="训练计划"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F4F5F8] text-[#2246C4] transition hover:bg-[#EAEFF9]"
+            aria-label="分化训练计划"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-900/[.07] bg-white text-azure shadow-soft transition active:scale-95"
           >
-            <Compass size={19} strokeWidth={2} />
+            <Compass size={18} />
           </Link>
           <Link
             to="/plan-builder"
             aria-label="自建训练计划"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F4F5F8] text-[#3A3F4B] transition hover:bg-[#EAECEF]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-900/[.07] bg-white text-ink-800 shadow-soft transition active:scale-95"
           >
-            <Plus size={19} strokeWidth={2} />
+            <Plus size={18} />
           </Link>
         </div>
 
-        {/* 主体左右分栏：左侧部位导航 + 右侧器材筛选与双列卡片 */}
+        {/* 主体左右分栏（已彻底移除顶部器械选择栏！） */}
         <div className="flex flex-1 items-stretch">
-          {/* 左侧竖向部位栏 */}
+          {/* 左侧竖向部位导航栏 */}
           <aside
             aria-label="按部位筛选"
-            className="w-[74px] shrink-0 bg-[#F5F6FA] py-2 sm:w-[96px]"
+            className="w-[74px] shrink-0 border-r border-slate-900/[.06] bg-[#EEF3F9]/80 py-2 sm:w-[96px]"
           >
-            <nav className="sticky top-[68px] flex flex-col">
+            <nav className="sticky top-[62px] flex flex-col gap-1 px-1.5">
               {LIBRARY_PART_TABS.map((tab) => {
                 const active = part === tab.key;
+                const count = partCounts[tab.key] ?? 0;
                 return (
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setPart(tab.key)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative flex h-12 items-center justify-center px-2 text-[13.5px] transition-colors sm:text-[14px] ${
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setPart(tab.key);
+                    }}
+                    className={`relative flex flex-col items-center justify-center rounded-2xl px-1.5 py-2.5 text-center transition-all ${
                       active
-                        ? 'bg-white font-semibold text-[#1E40AF]'
-                        : 'font-normal text-[#565D6D] hover:text-[#1D2433]'
+                        ? 'bg-white font-bold text-ink-900 shadow-soft'
+                        : 'text-ink-500 hover:bg-white/60 hover:text-ink-800'
                     }`}
                   >
                     {active && (
                       <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-2.5 bottom-2.5 w-[3.5px] rounded-r-full bg-[#1E40AF]"
+                        className="absolute bottom-2 left-0 top-2 w-[3.5px] rounded-r-full"
+                        style={{ backgroundImage: 'linear-gradient(180deg, #4B8BF5 0%, #3EE8BC 100%)' }}
                       />
                     )}
-                    <span>{tab.label}</span>
+                    <span className="text-[13px] leading-tight">{tab.label}</span>
+                    <span className={`num mt-0.5 text-[10px] ${active ? 'font-bold text-mint' : 'text-ink-400'}`}>
+                      {count}
+                    </span>
                   </button>
                 );
               })}
             </nav>
           </aside>
 
-          {/* 右侧器材胶囊 + 两列白底卡片网格 */}
-          <section className="min-w-0 flex-1 bg-[#F7F8FC] px-3 pb-10 pt-3 sm:px-5 sm:pt-4">
-            {/* 横向器材筛选条 */}
-            <div
-              className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-2"
-              role="tablist"
-              aria-label="按器材筛选"
-            >
-              {availableEquipments.map((tab) => {
-                const active = effectiveEquipment === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setEquipment(tab.key)}
-                    className={`shrink-0 rounded-lg px-3.5 py-1.5 text-[12.5px] transition sm:text-[13px] ${
-                      active
-                        ? 'bg-[#1D3E8F] font-medium text-white shadow-[0_2px_8px_-2px_rgba(29,62,143,.45)]'
-                        : 'bg-white font-normal text-[#525A6A] ring-1 ring-black/[.05] hover:text-[#1D2433]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+          {/* 右侧纯白冰晶动作网格 */}
+          <div className="min-w-0 flex-1 px-3 py-3.5 sm:px-5 sm:py-5">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h1 className="text-[16px] font-bold text-ink-900">
+                  {activePartLabel === '全部' ? '全部动作' : `${activePartLabel}动作`}
+                </h1>
+                <span className="rounded-full bg-mint/[.12] px-2.5 py-0.5 text-[10.5px] font-semibold text-mint">
+                  MediaPipe 实测标定
+                </span>
+              </div>
+              <span className="num text-[12px] font-medium text-ink-400">共 {filtered.length} 个</span>
             </div>
 
-            {/* 当前分组小标题 */}
-            <div className="mt-1.5 mb-2.5 flex items-center justify-between">
-              <span className="text-[12.5px] font-medium text-[#7B8394]">
-                {effectiveEquipment === 'all' ? activePartLabel : activeEqLabel}
-              </span>
-              <span className="text-[11.5px] text-[#9AA2B2]">共 {list.length} 个</span>
-            </div>
-
-            {/* 两列纯白圆角卡片（手机 2 列，大屏 3-4 列） */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4">
-              {list.map((exercise) => {
+            <div key={part} className="animate-card-in grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {filtered.map((exercise) => {
                 const media = getExerciseMedia(exercise.id);
+                const is3D = Boolean(media?.has3DDemo);
+                const hasImg = Boolean(media?.cardImage);
+                const muscleLabel = exercise.guidance?.muscles.split(/[、，,]/)[0] ?? '目标肌群';
                 return (
                   <button
                     key={exercise.id}
                     type="button"
-                    onClick={() => handleSelect(exercise)}
-                    className="group relative flex flex-col items-center rounded-2xl bg-white px-2.5 pb-3 pt-2.5 text-center shadow-[0_2px_10px_-6px_rgba(15,23,42,.12)] ring-1 ring-black/[.04] transition hover:-translate-y-0.5 hover:shadow-[0_8px_20px_-10px_rgba(15,23,42,.18)] active:scale-[0.98]"
+                    onClick={(e) => {
+                      spawnTapRipple(e, 'aqua');
+                      triggerHaptic('light');
+                      handleSelect(exercise);
+                    }}
+                    className={`cv-auto card-interactive group relative flex flex-col overflow-hidden p-2.5 text-left ${
+                      is3D ? 'border-mint-bright/55 shadow-mintring' : ''
+                    }`}
                   >
-                    {media?.has3DDemo && (
-                      <span className="absolute right-2 top-2 z-10 rounded-full bg-[#FFF2EC] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#E05224] ring-1 ring-[#F06535]/20">
-                        3D演示
-                      </span>
-                    )}
-
-                    <div className="flex aspect-[4/4.2] w-full items-center justify-center overflow-hidden rounded-xl bg-white p-1">
-                      <ExerciseAnatomicalIllustration
-                        exercise={exercise}
-                        className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
+                    {/* 纯白无缝解剖视窗：与瓷白卡片自然融合无割裂白块 */}
+                    <div className="relative aspect-[4/3.6] w-full overflow-hidden rounded-2xl bg-[#F8FAFD]">
+                      <ExerciseAnatomicalIllustration exercise={exercise} />
+                      {is3D ? (
+                        <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-deep px-2 py-0.5 text-[9.5px] font-bold text-[#5CF2C4]">
+                          <Zap size={9} />
+                          3D演示
+                        </span>
+                      ) : hasImg ? (
+                        <span className="absolute right-1.5 top-1.5 rounded-full bg-deep/90 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                          高精解剖
+                        </span>
+                      ) : null}
                     </div>
 
-                    <span className="mt-2 line-clamp-1 w-full text-[13px] font-medium text-[#222834] sm:text-[13.5px]">
-                      {exercise.name}
-                    </span>
+                    <div className="mt-2.5 px-1 pb-0.5">
+                      <h2 className="truncate text-[13.5px] font-bold text-ink-900 transition-colors group-hover:text-azure">
+                        {exercise.name}
+                      </h2>
+                      <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
+                        <span className="truncate text-ink-400">{muscleLabel}</span>
+                        <span className="num shrink-0 font-semibold text-mint">
+                          {exercise.rules.length}项纠错
+                        </span>
+                      </div>
+                    </div>
                   </button>
                 );
               })}
             </div>
-
-            {list.length === 0 && (
-              <div className="mt-4 rounded-2xl bg-white py-14 text-center ring-1 ring-black/[.04]">
-                <p className="text-[13px] text-[#7B8394]">当前筛选下暂无动作，切换部位或器材试试。</p>
-              </div>
-            )}
-          </section>
+          </div>
         </div>
       </div>
     </Layout>

@@ -97,9 +97,10 @@ export class ShapeMonitor {
    * 每帧喂入主导关节的角度值。
    *
    * @param angleDeg 当前帧的主导关节角度（度）
+   * @param opts 可选：实训模式可关闭 30 帧窗口的 half-range/stuck 判定（慢速控制与顶峰停顿不应误报半程）
    * @returns 需要提示时返回判定，否则 null
    */
-  push(angleDeg: number): ShapeVerdict | null {
+  push(angleDeg: number, opts?: { allowRangeVerdict?: boolean }): ShapeVerdict | null {
     if (!Number.isFinite(angleDeg)) {
       return null;
     }
@@ -120,7 +121,7 @@ export class ShapeMonitor {
       this.observedMaxSpan = span;
     }
 
-    // 1. 抖动：平滑度与换向次数
+    // 1. 抖动：平滑度与换向次数（加入 2° 死区忽略整数四舍五入 ±1° 噪声）
     const diffs: number[] = [];
     for (let i = 1; i < this.window.length; i += 1) {
       diffs.push(this.window[i] - this.window[i - 1]);
@@ -129,10 +130,14 @@ export class ShapeMonitor {
       diffs.reduce((a, b) => Math.abs(b) + a, 0) / diffs.length / DEG_NORM;
 
     let flips = 0;
-    for (let i = 1; i < diffs.length; i += 1) {
-      if (diffs[i] * diffs[i - 1] < 0) {
+    let prevSign = 0;
+    for (let i = 0; i < diffs.length; i += 1) {
+      if (Math.abs(diffs[i]) < 2.0) continue;
+      const sign = diffs[i] > 0 ? 1 : -1;
+      if (prevSign !== 0 && sign !== prevSign) {
         flips += 1;
       }
+      prevSign = sign;
     }
 
     const maxRough = this.config.maxRoughness ?? DEFAULT_MAX_ROUGHNESS;
@@ -148,6 +153,10 @@ export class ShapeMonitor {
           expected: maxRough,
         };
       }
+      return null;
+    }
+
+    if (opts?.allowRangeVerdict === false) {
       return null;
     }
 
@@ -204,6 +213,11 @@ export class ShapeMonitor {
   /** 已观察到的最大幅度（度） */
   getObservedMaxSpan(): number {
     return this.observedMaxSpan;
+  }
+
+  /** 仅清空当前滑动窗口（单次动作结束/回到休息位时调用，防止把两次不连续动作拼接成假抖动） */
+  clearWindow(): void {
+    this.window = [];
   }
 
   /** 重置（换动作或重开训练时调用） */

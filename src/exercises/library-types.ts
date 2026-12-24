@@ -7,6 +7,7 @@
 
 import type {
   BodyPart,
+  CameraGuide,
   ExerciseFamily,
   ExerciseMotionProfile,
   HoldConfig,
@@ -28,6 +29,10 @@ export interface LibraryEntry {
   tips: string[];
   muscles: string;
   equipment: string;
+  tempo?: string;
+  breathing?: string;
+  regression?: string;
+  camera?: CameraGuide;
   steps: Array<{ title: string; detail: string }>;
   keyPoints: string[];
   mistakes: string[];

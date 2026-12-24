@@ -34,6 +34,8 @@ import { getVideoAspectRatio } from './angleCalculator';
 /** 摇晃判定 */
 export interface SwayVerdict {
   kind: 'sway';
+  /** 摇晃方向：前后借力 vs 左右偏移/晃动 */
+  direction: 'front-back' | 'left-right';
   /** 相对直立基线的偏离（度） */
   offset: number;
   /** 窗口内摆幅（度） */
@@ -61,7 +63,7 @@ export interface SwayVerdict {
  * 不是摇晃。所以必须用「相对直立基线的偏离」而不是绝对角度，
  * 基线会自动吸收这种固定偏斜。
  */
-const DEFAULT_WINDOW = 24;
+const DEFAULT_WINDOW = 28;
 /*
  * 直立基线窗口（帧）。30 帧 @30fps = 1 秒。
  *
@@ -103,15 +105,26 @@ const DEFAULT_CONFIRM_FRAMES = 3;
 /** 忽略小于这个值的帧间变化，关键点抖动不算 */
 const NOISE_FLOOR_DEG = 0.3;
 
-/** 适合启用 3D 前后甩腰/前倾后仰检测的站姿上肢动作 */
-const STANDING_Z_SWAY_EXERCISES = new Set([
-  'db-curl',
-  'db-lateral-raise',
-  'db-front-raise',
-  'cable-front-raise',
-  'face-pull',
-  'standing-overhead-db-triceps',
-  'bar-pushdown',
+/** 仰卧/斜躺/俯地类动作：不存在直立躯干前后左右摇晃 */
+const NO_SWAY_EXERCISES = new Set([
+  'benchpress',
+  'db-press',
+  'bb-incline-press',
+  'db-incline-press',
+  'leg-press',
+  'seated-leg-press',
+  'floor-leg-raise',
+  'ab-wheel',
+]);
+
+/** 俯身/深蹲类动作：静态前倾是动作固有姿态，仅抓动态往复晃动与急甩 */
+const DYNAMIC_ONLY_SWAY_EXERCISES = new Set([
+  'barbell-squat',
+  'bulgarian-split-squat',
+  'bb-bent-row',
+  'bb-reverse-row',
+  'db-bent-rear-delt-fly',
+  't-bar-wide-row',
 ]);
 
 /**
@@ -122,10 +135,18 @@ const STANDING_Z_SWAY_EXERCISES = new Set([
  *   const verdict = sway.push(landmarks);   // 每帧
  */
 export class SwayMonitor {
-  /** 倾斜角滑动窗口（2D 横向，含时间戳） */
+  /** 倾斜角滑动窗口（2D 躯干中线，含时间戳） */
   private window: Array<{ v: number; t: number }> = [];
-  /** 直立基线窗口（2D 横向，含时间戳） */
+  /** 直立基线窗口（2D 躯干中线，含时间戳） */
   private baseBuf: Array<{ v: number; t: number }> = [];
+  /** 肩中点水平平移滑动窗口与基线（捕获整个人左右平移/重心摆动，且髋部出画时依然生效） */
+  private shXWin: Array<{ v: number; t: number }> = [];
+  private shXBase: Array<{ v: number; t: number }> = [];
+  /** 肩宽 2D 滑动基线（用于水平平移尺度归一化与走近/远离镜头滤波） */
+  private shWidthBuf: Array<{ v: number; t: number }> = [];
+  /** 双肩连线滚转角窗口与基线（捕获歪肩/上半身左右倾斜，且髋部出画时依然生效） */
+  private rollWin: Array<{ v: number; t: number }> = [];
+  private rollBase: Array<{ v: number; t: number }> = [];
   /** 3D 前后倾角滑动窗口（用于正面/斜45°视角抓前后甩腰与后仰借力） */
   private windowZ: Array<{ v: number; t: number }> = [];
   private baseBufZ: Array<{ v: number; t: number }> = [];
@@ -133,6 +154,10 @@ export class SwayMonitor {
   private smoothTiltZ: number | null = null;
   /** 躯干 2D 长度滑动基线（过滤走向/远离手机镜头时的缩放伪 3D 前后倾） */
   private torsoLenBuf: Array<{ v: number; t: number }> = [];
+  /** 上一帧 2D 躯干锚点模式，防止双侧↔单侧切换瞬间产生跳变误报 */
+  private lastAnchorMode: 'both' | 'left' | 'right' | null = null;
+  private lastShMid: { x: number; y: number } | null = null;
+  private lastStreakAxis: 'lr' | 'fb' | null = null;
   private streakMs = 0;
   private lastTs = -1;
   private synthClock = 0;
@@ -188,8 +213,8 @@ export class SwayMonitor {
     landmarks: Landmark[],
     opts?: { exerciseId?: string; worldLandmarks?: Landmark[]; timestampMs?: number },
   ): SwayVerdict | null {
-    // 卧推为仰卧动作，不存在站姿身体摇晃
-    if (opts?.exerciseId === 'benchpress') {
+    // 仰卧/俯地/靠背蹬腿类动作不存在直立躯干前后左右摇晃
+    if (opts?.exerciseId && NO_SWAY_EXERCISES.has(opts.exerciseId)) {
       return null;
     }
 
@@ -215,73 +240,153 @@ export class SwayMonitor {
     if (!ls || !rs || !lh || !rh) {
       return null;
     }
-    const vis = Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility);
-    if (vis < 0.5) {
+
+    // 双侧肩髋可见时走完整躯干中线；侧拍单侧遮挡回退可见侧；
+    // 手机竖屏「上半身入镜」（如侧平举）髋点出画或低置信度时，不再直接 return null，
+    // 自动依靠双肩水平平移 + 双肩连线滚转角继续精准捕捉左右摇晃！
+    const leftOk = ls.visibility >= 0.5 && lh.visibility >= 0.45;
+    const rightOk = rs.visibility >= 0.5 && rh.visibility >= 0.45;
+    const bothOk = Math.min(ls.visibility, rs.visibility, lh.visibility, rh.visibility) >= 0.45;
+    const hasHips = bothOk || leftOk || rightOk;
+    const hasShoulders = ls.visibility >= 0.5 && rs.visibility >= 0.5;
+    if (!hasHips && !hasShoulders) {
       return null;
     }
 
     const ar = this.useGlobalAspectRatio ? getVideoAspectRatio() : 1;
-    const shX = (ls.x + rs.x) / 2;
-    const shY = (ls.y + rs.y) / 2;
-    const hipX = (lh.x + rh.x) / 2;
-    const hipY = (lh.y + rh.y) / 2;
-
-    const dx = (shX - hipX) * ar;
-    const dy = Math.abs(shY - hipY);
-    if (dy < 1e-6) {
-      return null;
+    // 单帧场景切换/人物瞬移检测：避免录屏切镜头或跟踪瞬间跳变导致误报大幅摇晃
+    if (hasShoulders) {
+      const curShX = (ls.x + rs.x) * 0.5;
+      const curShY = (ls.y + rs.y) * 0.5;
+      if (this.lastShMid && dtMs <= 120) {
+        const jump = Math.hypot((curShX - this.lastShMid.x) * ar, curShY - this.lastShMid.y);
+        if (jump > 0.16) {
+          this.clearWindows();
+          this.lastShMid = { x: curShX, y: curShY };
+          return null;
+        }
+      }
+      this.lastShMid = { x: curShX, y: curShY };
     }
-    const tilt = (Math.atan2(dx, dy) * 180) / Math.PI;
+    const isLat = opts?.exerciseId === 'db-lateral-raise';
+    const isCurl = opts?.exerciseId === 'db-curl';
+    const isFrontRaise = opts?.exerciseId === 'db-front-raise';
+    // 侧平举真实视频左右倾角跨度仅 1.7°，适度加宽时间窗（1.35s）与基线窗（1.8s），
+    // 既能完整包住自然 0.7-1.5Hz 慢速左右摇晃，又防止歪身 0.8s 就被短基线吸走
+    const effWinLen = isLat ? Math.max(this.windowSize, 40) : this.windowSize;
+    const effWinSpanMs = isLat ? Math.max(this.windowSpanMs, 1350) : this.windowSpanMs;
+    const effBaseLen = isLat ? Math.max(this.baselineWindow, 54) : this.baselineWindow;
+    const effBaseSpanMs = isLat ? Math.max(this.baselineSpanMs, 1800) : this.baselineSpanMs;
+    const minBaseSamples = Math.min(this.baselineWindow, 14);
+    const minReadySpanMs = this.baselineSpanMs * 0.75;
 
-    // 维护 2D 物理时间窗口
-    pushTimedVal(this.window, tilt, nowMs, this.windowSize, this.windowSpanMs);
-    pushTimedVal(this.baseBuf, tilt, nowMs, this.baselineWindow, this.baselineSpanMs);
+    let tilt = 0;
+    let torso2D = 0;
+    let hasTorso2D = false;
+    if (hasHips) {
+      let shX: number;
+      let shY: number;
+      let hipX: number;
+      let hipY: number;
+      let anchorMode: 'both' | 'left' | 'right';
+      if (bothOk) {
+        anchorMode = 'both';
+        shX = (ls.x + rs.x) / 2;
+        shY = (ls.y + rs.y) / 2;
+        hipX = (lh.x + rh.x) / 2;
+        hipY = (lh.y + rh.y) / 2;
+      } else if (leftOk && (!rightOk || ls.visibility + lh.visibility >= rs.visibility + rh.visibility)) {
+        anchorMode = 'left';
+        shX = ls.x;
+        shY = ls.y;
+        hipX = lh.x;
+        hipY = lh.y;
+      } else {
+        anchorMode = 'right';
+        shX = rs.x;
+        shY = rs.y;
+        hipX = rh.x;
+        hipY = rh.y;
+      }
 
-    // 同步维护 3D 前后倾角窗口（抓正面站姿前后甩腰借力；需全身/半身完整入镜、非走近/远离镜头、非牧师凳坐姿）
+      const dx = (shX - hipX) * ar;
+      // 仅接受肩在髋上方且竖直间距 ≥0.06 的合理直立/坐姿躯干，拦截髋点出画误估到肩上方导致 atan2(dx, 0.005)=80° 假摇晃
+      const dy = hipY - shY;
+      if (dy >= 0.06) {
+        tilt = (Math.atan2(dx, dy) * 180) / Math.PI;
+        torso2D = Math.hypot(dx, dy);
+        hasTorso2D = true;
+
+        // 锚点模式切换（双侧↔单侧遮挡）时平移窗口对齐基准，消除切换阶跃假摇晃
+        if (this.lastAnchorMode !== null && this.lastAnchorMode !== anchorMode && this.window.length > 0) {
+          const jump = tilt - this.window[this.window.length - 1].v;
+          for (const p of this.window) p.v += jump;
+          for (const p of this.baseBuf) p.v += jump;
+        }
+        this.lastAnchorMode = anchorMode;
+
+        // 维护 2D 躯干中线物理时间窗口
+        pushTimedVal(this.window, tilt, nowMs, effWinLen, effWinSpanMs);
+        pushTimedVal(this.baseBuf, tilt, nowMs, effBaseLen, effBaseSpanMs);
+      }
+    }
+
+    // 同步维护双肩水平平移与双肩连线滚转角（支持整个人左右重心摆动 + 手机竖屏半身髋出画）
+    const shWidth2D = hasShoulders ? Math.hypot((ls.x - rs.x) * ar, ls.y - rs.y) : 0;
+    const shHorizSpan = hasShoulders ? Math.abs(rs.x - ls.x) * ar : 0;
+    let shZooming = false;
+    let baseShWidth = shWidth2D;
+    let hasShiftSignal = false;
+    let hasRollSignal = false;
+    if (hasShoulders && shWidth2D >= 0.06) {
+      pushTimedVal(this.shWidthBuf, shWidth2D, nowMs, effBaseLen, effBaseSpanMs);
+      baseShWidth =
+        this.shWidthBuf.length >= 6 ? median(this.shWidthBuf.map((p) => p.v)) : shWidth2D;
+      shZooming =
+        baseShWidth > 0.05 && Math.abs(shWidth2D - baseShWidth) / baseShWidth > 0.16;
+
+      // 仅在正面/斜前方（双肩水平张开足够宽）追踪水平平移与双肩滚转
+      if (shHorizSpan >= 0.06) {
+        const shMidX = (ls.x + rs.x) / 2;
+        pushTimedVal(this.shXWin, shMidX, nowMs, effWinLen, effWinSpanMs);
+        pushTimedVal(this.shXBase, shMidX, nowMs, effBaseLen, effBaseSpanMs);
+        hasShiftSignal =
+          this.shXBase.length >= minBaseSamples &&
+          (this.shXBase.length >= this.baselineWindow ||
+            nowMs - this.shXBase[0].t >= minReadySpanMs);
+
+        // 双肩滚转角（度）：用正方向 Δx 归一化，左右肩一高一低即体现真实上身侧倾角
+        const rollDx = Math.max(Math.abs(rs.x - ls.x) * ar, 1e-4);
+        const rollDy = (rs.x >= ls.x ? rs.y - ls.y : ls.y - rs.y);
+        const rollDeg = (Math.atan2(rollDy, rollDx) * 180) / Math.PI;
+        pushTimedVal(this.rollWin, rollDeg, nowMs, effWinLen, effWinSpanMs);
+        pushTimedVal(this.rollBase, rollDeg, nowMs, effBaseLen, effBaseSpanMs);
+        hasRollSignal =
+          this.rollBase.length >= minBaseSamples &&
+          (this.rollBase.length >= this.baselineWindow ||
+            nowMs - this.rollBase[0].t >= minReadySpanMs);
+      }
+    }
+
+    // 同步维护 3D 前后倾角窗口（抓正面/斜45° 站姿及坐姿前后甩腰借力，过滤走近/远离镜头的缩放伪信号）
     const world = opts?.worldLandmarks;
-    const torso2D = Math.hypot(dx, dy);
-    const shWidth2D = Math.hypot((ls.x - rs.x) * ar, ls.y - rs.y);
-    pushTimedVal(this.torsoLenBuf, torso2D, nowMs, this.baselineWindow, this.baselineSpanMs);
+    if (hasTorso2D) {
+      pushTimedVal(this.torsoLenBuf, torso2D, nowMs, effBaseLen, effBaseSpanMs);
+    }
     const baseTorso2D =
       this.torsoLenBuf.length >= 6 ? median(this.torsoLenBuf.map((p) => p.v)) : torso2D;
     // 走近镜头会使躯干 2D 长度明显放大（> +13%）；而前后仰/前倾只会因透视投影略微缩短躯干（cos 30° ≈ -13.4%），
     // 因此缩短方向放宽到 -25%，防止真实前后大幅摇晃被误当成走近/远离镜头而静默。
     const torsoGrowRatio = baseTorso2D > 0.05 ? (torso2D - baseTorso2D) / baseTorso2D : 0;
     const torsoShrinkRatio = baseTorso2D > 0.05 ? (baseTorso2D - torso2D) / baseTorso2D : 0;
-    const isWalkingZoom = torsoGrowRatio > 0.13 || torsoShrinkRatio > 0.25;
-    // 兼容手机竖屏「上半身入镜」取景，同时排除贴近画框最底边（y>0.93）深度剧烈跳变的髋点
-    const hipsInFrame = lh.y <= 0.93 && rh.y <= 0.93 && torso2D <= 0.62;
-    const lk = landmarks[25];
-    const rk = landmarks[26];
-    let standingLike = true;
-    if (
-      lk &&
-      rk &&
-      Math.min(lk.visibility, rk.visibility) >= 0.45 &&
-      lk.y <= 0.99 &&
-      rk.y <= 0.99
-    ) {
-      // 计算髋角（肩-髋-膝）：坐姿牧师凳 < 120°，站姿 >= 140°
-      const v1x = (ls.x - lh.x) * ar;
-      const v1y = ls.y - lh.y;
-      const v2x = (lk.x - lh.x) * ar;
-      const v2y = lk.y - lh.y;
-      const l1 = Math.hypot(v1x, v1y);
-      const l2 = Math.hypot(v2x, v2y);
-      if (l1 > 1e-6 && l2 > 1e-6) {
-        const hipDeg = (Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)))) * 180) / Math.PI;
-        standingLike = hipDeg >= 135;
-      }
-    }
-    // 坐姿牧师凳弯举身体紧贴托板，跳过站姿摇晃判定
-    if (opts?.exerciseId === 'db-curl' && !standingLike) {
-      this.streakMs = 0;
-      return null;
-    }
+    const isWalkingZoom =
+      (hasTorso2D && (torsoGrowRatio > 0.13 || torsoShrinkRatio > 0.25)) || shZooming;
+    // 兼容手机竖屏「上半身入镜」与坐姿取景（髋点常在画面底部 y=0.88-0.98），仅排除完全出画失真的髋点
+    const hipsInFrame =
+      hasTorso2D && Math.min(lh.y, rh.y) <= 0.98 && Math.max(lh.y, rh.y) <= 1.05 && torso2D <= 0.75;
 
-    const minBaseSamples = Math.min(this.baselineWindow, 14);
     let hasZ = false;
-    if (hipsInFrame && standingLike && hasValidWorldLandmarks(world)) {
+    if (hipsInFrame && hasValidWorldLandmarks(world)) {
       const wls = world[11];
       const wrs = world[12];
       const wlh = world[23];
@@ -294,23 +399,23 @@ export class SwayMonitor {
       if (wDy > 0.08) {
         const rawTiltZ = (Math.atan2(wShZ - wHpZ, wDy) * 180) / Math.PI;
         const tiltZ =
-          this.smoothTiltZ === null ? rawTiltZ : this.smoothTiltZ * 0.3 + rawTiltZ * 0.7;
+          this.smoothTiltZ === null ? rawTiltZ : this.smoothTiltZ * 0.25 + rawTiltZ * 0.75;
         this.smoothTiltZ = tiltZ;
         pushTimedVal(this.windowZ, tiltZ, nowMs, this.windowSize, this.windowSpanMs);
         pushTimedVal(this.baseBufZ, tiltZ, nowMs, this.baselineWindow, this.baselineSpanMs);
         hasZ =
           this.baseBufZ.length >= minBaseSamples &&
           (this.baseBufZ.length >= this.baselineWindow ||
-            nowMs - this.baseBufZ[0].t >= this.baselineSpanMs * 0.75);
+            nowMs - this.baseBufZ[0].t >= minReadySpanMs);
       }
     }
 
-    // 基线窗口不满时先攒数据（兼顾低帧率：满时间窗或满帧数任一即可就绪）
-    const baseReady =
-      this.baseBuf.length >= this.baselineWindow ||
-      (this.baseBuf.length >= minBaseSamples &&
-        nowMs - this.baseBuf[0].t >= this.baselineSpanMs * 0.75);
-    if (!baseReady) {
+    // 基线窗口不满时先攒数据（躯干中线或双肩通道任一就绪即可开始保护）
+    const torsoBaseReady =
+      hasTorso2D &&
+      (this.baseBuf.length >= this.baselineWindow ||
+        (this.baseBuf.length >= minBaseSamples && nowMs - this.baseBuf[0].t >= minReadySpanMs));
+    if (!torsoBaseReady && !hasShiftSignal && !hasRollSignal) {
       return null;
     }
 
@@ -325,44 +430,123 @@ export class SwayMonitor {
       }
     }
 
-    const stats2D = this.computeAxisStats(this.window, this.baseBuf, tilt);
+    const stats2D = torsoBaseReady
+      ? this.computeAxisStats(this.window, this.baseBuf, tilt, true)
+      : { offset: 0, amplitude: 0, angularVelocity: 0, tilt: 0, activeSteps: 0 };
     let activeStats = stats2D;
     let isBackForth = false;
 
-    const isLat = opts?.exerciseId === 'db-lateral-raise';
-    const isCurl = opts?.exerciseId === 'db-curl';
-    const allowZSway = !opts?.exerciseId || STANDING_Z_SWAY_EXERCISES.has(opts.exerciseId);
-    const frontFacingEnough = torso2D > 1e-6 && shWidth2D / torso2D >= 0.38;
+    // 除仰卧/俯地类外，全部站姿与坐姿动作均启用 3D 前后摇晃检测（正面与斜45°均可抓）
+    const allowZSway = !opts?.exerciseId || !NO_SWAY_EXERCISES.has(opts.exerciseId);
+    const frontFacingEnough =
+      (hasTorso2D && torso2D > 1e-6 && shWidth2D / torso2D >= 0.26) ||
+      (!hasTorso2D && shHorizSpan >= 0.08);
+    const isPureSideView = hasTorso2D && torso2D > 1e-6 && shWidth2D / torso2D < 0.26;
 
-    const dynamicOnly =
-      opts?.exerciseId === 'barbell-squat' || opts?.exerciseId === 'wide-pulldown';
+    const dynamicOnly = Boolean(
+      opts?.exerciseId && DYNAMIC_ONLY_SWAY_EXERCISES.has(opts.exerciseId),
+    );
     const offsetFloor = isCurl
-      ? Math.max(this.minOffset, 9.5)
+      ? Math.max(this.minOffset, 8.5)
       : isLat
-        ? Math.min(this.minOffset, 7.5)
+        ? Math.min(this.minOffset, 5.8)
         : this.minOffset;
     const ampFloor = dynamicOnly
       ? this.minAmplitude + 3
       : isCurl
-        ? Math.max(this.minAmplitude, 15.2)
+        ? Math.max(this.minAmplitude, 12.0)
         : isLat
-          ? Math.min(this.minAmplitude, 8.5)
+          ? Math.min(this.minAmplitude, 6.8)
           : this.minAmplitude;
     const velFloor = dynamicOnly
-      ? this.minAngularVelocity * 1.35
+      ? this.minAngularVelocity * 1.3
       : isCurl
-        ? Math.min(this.minAngularVelocity, 1.0)
+        ? Math.min(this.minAngularVelocity, 0.95)
         : isLat
-          ? Math.min(this.minAngularVelocity, 0.9)
+          ? Math.min(this.minAngularVelocity, 0.45)
           : this.minAngularVelocity;
 
     let reason: SwayVerdict['reason'] | null = null;
-    if (!dynamicOnly && stats2D.offset >= offsetFloor) {
-      reason = 'offset';
-    } else if (stats2D.amplitude >= ampFloor && stats2D.angularVelocity >= velFloor) {
-      reason = 'amplitude';
-    } else if (stats2D.angularVelocity >= velFloor * 2) {
-      reason = 'velocity';
+    if (torsoBaseReady && !isWalkingZoom) {
+      if (!dynamicOnly && stats2D.offset >= offsetFloor) {
+        reason = 'offset';
+      } else if (stats2D.amplitude >= ampFloor && stats2D.angularVelocity >= velFloor) {
+        reason = 'amplitude';
+      } else if (
+        stats2D.angularVelocity >= velFloor * 2 &&
+        stats2D.amplitude >= ampFloor * 0.6 &&
+        stats2D.activeSteps >= 4
+      ) {
+        reason = 'velocity';
+      }
+    }
+    // 纯侧面机位下，2D 水平位移直接反映躯干前后倾/前后晃动
+    if (reason !== null && isPureSideView) {
+      isBackForth = true;
+    }
+
+    // 通道 2 & 3（正面/斜前方专用）：整个人左右重心平移 + 双肩连线倾斜
+    // 解决手机竖屏半身取景髋点出画或髋肩同步平移导致「怎么左右晃都不报」的致命盲区
+    if (!isPureSideView && !isWalkingZoom && frontFacingEnough) {
+      // 通道 2：双肩中点水平平移（按肩宽归一化，100% 免疫镜头远近缩放）
+      if (hasShiftSignal && baseShWidth > 0.05 && this.shXWin.length >= 6) {
+        const latestX = this.shXWin[this.shXWin.length - 1].v;
+        const shiftScale = (ar / baseShWidth) * 45;
+        const rawShift = this.computeAxisStats(
+          this.shXWin,
+          this.shXBase,
+          latestX,
+          true,
+          NOISE_FLOOR_DEG / Math.max(shiftScale, 1),
+        );
+        const shiftStats = {
+          offset: rawShift.offset * shiftScale,
+          amplitude: rawShift.amplitude * shiftScale,
+          angularVelocity: rawShift.angularVelocity * shiftScale,
+          tilt: (latestX - median(this.shXBase.map((p) => p.v))) * shiftScale,
+          activeSteps: rawShift.activeSteps,
+        };
+        const shiftAmpThr = dynamicOnly ? 13.0 : isLat ? 8.0 : 12.0;
+        const shiftVelThr = dynamicOnly ? 0.85 : isLat ? 0.42 : 0.65;
+        const shiftOffsetThr = isLat ? 10.5 : 12.5;
+        let shiftReason: SwayVerdict['reason'] | null = null;
+        if (shiftStats.amplitude >= shiftAmpThr && shiftStats.angularVelocity >= shiftVelThr) {
+          shiftReason = 'amplitude';
+        } else if (!dynamicOnly && shiftStats.offset >= shiftOffsetThr) {
+          shiftReason = 'offset';
+        }
+        if (
+          shiftReason !== null &&
+          (reason === null || shiftStats.amplitude > activeStats.amplitude)
+        ) {
+          activeStats = shiftStats;
+          reason = shiftReason;
+          isBackForth = false;
+        }
+      }
+
+      // 通道 3：双肩连线滚转角（左右歪肩/上身左右倾斜，髋部出画时与躯干侧倾等价）
+      if (hasRollSignal && this.rollWin.length >= 6) {
+        const latestRoll = this.rollWin[this.rollWin.length - 1].v;
+        const rollStats = this.computeAxisStats(this.rollWin, this.rollBase, latestRoll, true);
+        const rollOffsetThr = isLat ? 7.5 : 9.5;
+        const rollAmpThr = dynamicOnly ? 12.5 : isLat ? 8.5 : 10.5;
+        const rollVelThr = dynamicOnly ? 0.9 : isLat ? 0.45 : 0.65;
+        let rollReason: SwayVerdict['reason'] | null = null;
+        if (!dynamicOnly && rollStats.offset >= rollOffsetThr) {
+          rollReason = 'offset';
+        } else if (rollStats.amplitude >= rollAmpThr && rollStats.angularVelocity >= rollVelThr) {
+          rollReason = 'amplitude';
+        }
+        if (
+          rollReason !== null &&
+          (reason === null || rollStats.offset > activeStats.offset)
+        ) {
+          activeStats = rollStats;
+          reason = rollReason;
+          isBackForth = false;
+        }
+      }
     }
 
     if (
@@ -373,21 +557,23 @@ export class SwayMonitor {
       this.windowZ.length >= 6
     ) {
       const latestZ = this.windowZ[this.windowZ.length - 1].v;
-      const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ);
-      // 16 视频实测校准：正常弯举/侧平举因手臂抬起遮挡会产生 10-14° 单目深度漂移与 ≤1.52°/帧噪声；
-      // 只有真正的前后大幅摇晃（摆幅 ≥16-17.5° 且角速度 ≥1.55-1.65）或持续后仰/前倾（≥16-17° 持续 ≥260ms）才报警，
-      // 避免「稍微动一下就误报前后晃动」。
-      const zOffsetThr = isLat ? 16 : 17;
-      const zAmpThr = isLat ? 16 : 17.5;
-      const zVelThr = isLat ? 1.55 : 1.65;
+      const statsZ = this.computeAxisStats(this.windowZ, this.baseBufZ, latestZ, true);
+      // 兼顾灵敏度与抗误报：
+      // - 正常呼吸/手臂遮挡引起的慢速 ±7° 起伏（角速度 ~0.85°/帧）与 2 帧 13° 深度毛刺 0 误报；
+      // - 真实前后借力晃动（摆幅 ≥13.5-14.5° 且角速度 ≥1.1-1.2°/帧）或持续前倾/后仰（≥13.5-14° 持续 ≥220ms）稳定检出。
+      // 前平举双臂直指向镜头会诱发 ~14–16° 单目 3D 肩深度伪偏移，适度提高该动作的 Z 轴门槛
+      const zOffsetThr = isFrontRaise ? 20.5 : isLat ? 13.5 : 14.0;
+      const zAmpThr = isFrontRaise ? 21.5 : dynamicOnly ? 16.5 : isLat ? 13.5 : 14.5;
+      const zVelThr = dynamicOnly ? 1.45 : isLat ? 1.1 : 1.2;
       const zDynamicHit = statsZ.amplitude >= zAmpThr && statsZ.angularVelocity >= zVelThr;
       const zOffsetHit = !dynamicOnly && statsZ.offset >= zOffsetThr;
 
       if (zDynamicHit || zOffsetHit) {
+        // 已经检出明确的 2D 左右摇晃时，提高 Z 轴覆盖门槛（1.8×），防止单目深度噪声劫持左右摇晃
         const zDominates2D =
           reason === null ||
-          statsZ.amplitude >= stats2D.amplitude * 1.15 ||
-          statsZ.offset >= stats2D.offset * 1.2;
+          (statsZ.amplitude >= activeStats.amplitude * 1.8 &&
+            statsZ.offset >= activeStats.offset * 1.6);
         if (zDominates2D) {
           activeStats = statsZ;
           isBackForth = true;
@@ -398,11 +584,17 @@ export class SwayMonitor {
 
     if (reason === null) {
       this.streakMs = 0;
+      this.lastStreakAxis = null;
       return null;
     }
+    const axis: 'lr' | 'fb' = isBackForth ? 'fb' : 'lr';
+    if (this.lastStreakAxis !== null && this.lastStreakAxis !== axis) {
+      this.streakMs = 0;
+    }
+    this.lastStreakAxis = axis;
     this.streakMs += dtMs;
     const requiredConfirmMs =
-      isBackForth && reason === 'offset' ? Math.max(this.confirmMs, 260) : this.confirmMs;
+      isBackForth && reason === 'offset' ? Math.max(this.confirmMs, 220) : this.confirmMs;
     if (this.streakMs + 1e-6 < requiredConfirmMs) {
       return null;
     }
@@ -411,6 +603,7 @@ export class SwayMonitor {
 
     return {
       kind: 'sway',
+      direction: isBackForth ? 'front-back' : 'left-right',
       offset: activeStats.offset,
       amplitude: activeStats.amplitude,
       angularVelocity: activeStats.angularVelocity,
@@ -428,32 +621,56 @@ export class SwayMonitor {
     win: Array<{ v: number; t: number }>,
     base: Array<{ v: number; t: number }>,
     current: number,
-  ): { offset: number; amplitude: number; angularVelocity: number; tilt: number } {
+    robustTrim = false,
+    noiseFloor = NOISE_FLOOR_DEG,
+  ): { offset: number; amplitude: number; angularVelocity: number; tilt: number; activeSteps: number } {
     const baseline = median(base.map((p) => p.v));
     const offset = Math.abs(current - baseline);
-    let minV = Infinity;
-    let maxV = -Infinity;
-    for (const p of win) {
-      if (p.v < minV) minV = p.v;
-      if (p.v > maxV) maxV = p.v;
+    let amplitude = 0;
+    if (win.length > 0) {
+      if (robustTrim && win.length >= 12) {
+        // 3D 单目深度偶发 1-2 帧毛刺（如手臂短瞬遮挡）：裁掉窗口两端各 2 个极值后再算真实摆幅，
+        // 既彻底免疫 2 帧深度毛刺，又完全保留真实持续前后摇晃的幅值。
+        const sorted = win.map((p) => p.v).sort((a, b) => a - b);
+        const trim = Math.min(2, Math.floor(sorted.length / 6));
+        amplitude = sorted[sorted.length - 1 - trim] - sorted[trim];
+      } else {
+        let minV = Infinity;
+        let maxV = -Infinity;
+        for (const p of win) {
+          if (p.v < minV) minV = p.v;
+          if (p.v > maxV) maxV = p.v;
+        }
+        amplitude = maxV - minV;
+      }
     }
-    const amplitude = win.length > 0 ? maxV - minV : 0;
 
     // 归一化为等效 30fps（33.33ms）的角速度，使 15fps/24fps/30fps 触发阈值完全一致
-    let sum = 0;
-    let count = 0;
+    const steps: number[] = [];
     for (let i = 1; i < win.length; i += 1) {
       const d = Math.abs(win[i].v - win[i - 1].v);
       const dt = Math.max(10, Math.min(200, win[i].t - win[i - 1].t));
       const normD = d * (33.333 / dt);
-      if (normD < NOISE_FLOOR_DEG) {
+      if (normD < noiseFloor) {
         continue;
       }
-      sum += normD;
-      count += 1;
+      steps.push(normD);
     }
-    const angularVelocity = count > 0 ? sum / count : 0;
-    return { offset, amplitude, angularVelocity, tilt: current };
+    let angularVelocity = 0;
+    if (steps.length > 0) {
+      if (robustTrim && steps.length >= 8) {
+        steps.sort((a, b) => a - b);
+        const keep = steps.length - 2;
+        let sum = 0;
+        for (let i = 0; i < keep; i += 1) sum += steps[i];
+        angularVelocity = sum / keep;
+      } else {
+        let sum = 0;
+        for (const s of steps) sum += s;
+        angularVelocity = sum / steps.length;
+      }
+    }
+    return { offset, amplitude, angularVelocity, tilt: current, activeSteps: steps.length };
   }
 
   /** 当前窗口（调试与测试用） */
@@ -468,14 +685,26 @@ export class SwayMonitor {
       : null;
   }
 
-  reset(): void {
+  private clearWindows(): void {
     this.window = [];
     this.baseBuf = [];
+    this.shXWin = [];
+    this.shXBase = [];
+    this.shWidthBuf = [];
+    this.rollWin = [];
+    this.rollBase = [];
     this.windowZ = [];
     this.baseBufZ = [];
     this.smoothTiltZ = null;
     this.torsoLenBuf = [];
+    this.lastAnchorMode = null;
+    this.lastStreakAxis = null;
     this.streakMs = 0;
+  }
+
+  reset(): void {
+    this.clearWindows();
+    this.lastShMid = null;
     this.lastTs = -1;
     this.synthClock = 0;
     this.announced = false;

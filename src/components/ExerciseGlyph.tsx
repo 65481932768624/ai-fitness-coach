@@ -268,16 +268,16 @@ export function ExerciseGlyph({ id, size = 24, className }: ExerciseGlyphProps):
  * 这样三张卡并排时不会变成三种颜色在抢戏——强调色留给青柠，别分给它。
  */
 export const BODY_TONE: Record<string, { bg: string; text: string; dot: string }> = {
-  legs: { bg: 'bg-[#EFF3E6]', text: 'text-[#58712C]', dot: 'bg-[#A9D93F]' },
-  chest: { bg: 'bg-[#E9EFEE]', text: 'text-[#2C5450]', dot: 'bg-[#5FA79A]' },
-  core: { bg: 'bg-[#F2EEE6]', text: 'text-[#7A6338]', dot: 'bg-[#C4A46B]' },
-  back: { bg: 'bg-[#EEECF6]', text: 'text-[#4C4370]', dot: 'bg-[#8E7CC3]' },
-  glutes: { bg: 'bg-[#F7EBEF]', text: 'text-[#7A3E52]', dot: 'bg-[#C97B96]' },
-  shoulders: { bg: 'bg-[#E9F1F5]', text: 'text-[#2F5666]', dot: 'bg-[#6FA8BE]' },
-  arms: { bg: 'bg-[#F2EFE8]', text: 'text-[#6B5B33]', dot: 'bg-[#C2A45E]' },
-  calves: { bg: 'bg-[#EDF2EE]', text: 'text-[#3D5E45]', dot: 'bg-[#7FA98A]' },
-  forearms: { bg: 'bg-[#F0EEF3]', text: 'text-[#544A63]', dot: 'bg-[#9A8CB0]' },
-  cardio: { bg: 'bg-[#FBEEEA]', text: 'text-[#8A4433]', dot: 'bg-[#D2705A]' },
+  legs: { bg: 'bg-mint/[.12]', text: 'text-mint', dot: 'bg-mint' },
+  chest: { bg: 'bg-azure/[.12]', text: 'text-azure', dot: 'bg-azure' },
+  core: { bg: 'bg-sky-500/[.12]', text: 'text-sky-600', dot: 'bg-sky-500' },
+  back: { bg: 'bg-indigo-500/[.12]', text: 'text-indigo-600', dot: 'bg-indigo-500' },
+  glutes: { bg: 'bg-rose-500/[.12]', text: 'text-rose-600', dot: 'bg-rose-500' },
+  shoulders: { bg: 'bg-cyan-500/[.12]', text: 'text-cyan-600', dot: 'bg-cyan-500' },
+  arms: { bg: 'bg-violet-500/[.12]', text: 'text-violet-600', dot: 'bg-violet-500' },
+  calves: { bg: 'bg-emerald-500/[.12]', text: 'text-emerald-600', dot: 'bg-emerald-500' },
+  forearms: { bg: 'bg-blue-500/[.12]', text: 'text-blue-600', dot: 'bg-blue-500' },
+  cardio: { bg: 'bg-coral/[.12]', text: 'text-coral', dot: 'bg-coral' },
 };
 
 export default ExerciseGlyph;

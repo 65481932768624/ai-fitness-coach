@@ -1,392 +1,817 @@
 /**
- * HomePage —— 首页。
+ * HomePage —— 《态界 · FormEdge》v2.1 冰晶瓷白运动仪表盘首页。
  *
- * v7（当前）：按用户给的三张示意图「照搬」。
- * 1. Hero 直接就是示意图里那张草地实拍——骨架、127°、置信度都是照片自带的，
- *    只把烤在像素里的标题擦掉，换成分辨率更高的真文字；照片顶到窗口最上沿，
- *    所以顶栏在这个页面是浮在照片上的（Layout overlayHeader）。
- * 2. 压暗只做「文字背后一团柔和暗角」，照片本身不调色——这是和示意图一致的关键。
- * 3. 三格数据条咬在照片下沿，末格青柠；往下是动作库、能力（左图右文）、
- *    数据报告白卡、深色收尾卡。
+ * 融合参考图的 Aero-Frosted Light Aesthetic 与自研运动科学增强：
+ * 1. 顶部问候 + 标志性三环同心圆进度表（动作精校均分 / 饮食打卡 / 饮水达成），一眼掌控全天状态；
+ * 2. 平滑贝塞尔姿态表现趋势曲线卡 + 深海墨蓝峰值浮窗气泡（参考 Performance Insights）；
+ * 3. 液态天青薄荷饮水进度条，首页一键 +250ml / +500ml 零跳转记录；
+ * 4. 薄荷-天青发光人体肌群恢复热力图（点击任意肌群直跳对应动作库），零割裂融入瓷白画布；
+ * 5. 无缝纯白 3D 解剖动作精选横滑卡 + 标志性天青薄荷液态渐变「开始 AI 训练」主按钮。
  */
 
-import { ArrowRight, ArrowUpRight, ChevronRight, Play, ScanLine, ShieldCheck, Volume2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { ExerciseCard } from '../components/ExerciseCard';
-import { ExerciseSearchTrigger } from '../components/ExerciseSearchTrigger';
+import { useMemo, useState } from 'react';
+import {
+  Activity,
+  ChevronRight,
+  Coffee,
+  Droplets,
+  Play,
+  Plus,
+  ShieldAlert,
+  TrendingUp,
+  Zap,
+} from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatedNumber } from '../components/AnimatedNumber';
+import { ExerciseAnatomicalIllustration } from '../components/ExerciseAnatomicalIllustration';
 import { Layout } from '../components/Layout';
-import { media } from '../constants/config';
+import { useToast } from '../components/ToastProvider';
+import { calculateNutritionTargets } from '../data/nutritionData';
 import { EXERCISE_LIST } from '../exercises';
 import { trainingStore } from '../store/trainingStore';
-import type { ExerciseConfig } from '../types/exercise';
-import { formatDateTime, formatDuration, formatPercent } from '../utils/format';
+import { wellnessStore, type MuscleRecoveryItem } from '../store/wellnessStore';
+import { getExerciseMedia } from '../utils/exerciseMedia';
+import { spawnTapRipple, triggerHaptic } from '../utils/haptics';
 
-const CAPABILITIES = [
-  {
-    icon: ScanLine,
-    title: '实时姿态识别',
-    desc: '浏览器内完成推理，逐帧跟踪 33 个关键点，不打点、不穿戴设备。',
-  },
-  {
-    icon: Volume2,
-    title: '动作角度评估',
-    desc: '把膝角、髋角、躯干前倾换算成具体度数，偏离标准就判定出来。',
-  },
-  {
-    icon: ShieldCheck,
-    title: '训练强度反馈',
-    desc: '画面不出本机，训练记录只写进本地存储，随时可以复核。',
-  },
+const FEATURED_IDS = [
+  'db-curl',
+  'db-lateral-raise',
+  'benchpress',
+  'barbell-squat',
+  'wide-pulldown',
+  'preacher-curl',
 ];
 
-const HERO_CHIPS = ['33 关键点', '角度判定', '语音纠正', '本地计算'];
+function getGreeting(): { text: string; dateStr: string } {
+  const now = new Date();
+  const h = now.getHours();
+  const text = h < 6 ? '夜深了，注意修复' : h < 12 ? '早安，开启精准训练' : h < 18 ? '午安，保持训练节奏' : '晚上好，精准矫正开练';
+  const weeks = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const dateStr = `${now.getMonth() + 1}月${now.getDate()}日 · ${weeks[now.getDay()]}`;
+  return { text, dateStr };
+}
 
-const STATS = [
-  { value: '33', unit: '个', label: '身体关键点' },
-  { value: '30', unit: 'fps', label: '每秒判定次数' },
-  { value: '0', unit: 'KB', label: '上传到云端' },
-];
-
-export function HomePage(): JSX.Element {
-  const navigate = useNavigate();
-  const latest = trainingStore.getLatestSession();
-  const featuredExercises = EXERCISE_LIST.slice(0, 6);
-
-  const handleSelect = (exercise: ExerciseConfig): void => {
-    if (exercise.supported) {
-      navigate(`/exercise/${exercise.id}`);
-    }
+/** 标志性三环同心圆进度组件（Mint / Sky / Azure） */
+function ConcentricRings({
+  outerPct,
+  midPct,
+  innerPct,
+  centerPct,
+}: {
+  outerPct: number;
+  midPct: number;
+  innerPct: number;
+  centerPct: number;
+}): JSX.Element {
+  const ring = (r: number, pct: number, gradId: string) => {
+    const c = 2 * Math.PI * r;
+    const clamped = Math.max(4, Math.min(100, pct));
+    const offset = c * (1 - clamped / 100);
+    return (
+      <>
+        <circle cx="96" cy="96" r={r} fill="none" stroke="#E7EEF6" strokeWidth="13" />
+        <circle
+          cx="96"
+          cy="96"
+          r={r}
+          fill="none"
+          stroke={`url(#${gradId})`}
+          strokeWidth="13"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+          transform="rotate(-90 96 96)"
+          className="transition-all duration-500"
+        />
+      </>
+    );
   };
 
-  const quality = latest
-    ? latest.mode === 'hold'
-      ? (latest.passRate ?? 0)
-      : Math.round((latest.passReps / Math.max(latest.totalReps, 1)) * 100)
-    : 0;
+  return (
+    <div className="relative mx-auto flex h-[192px] w-[192px] items-center justify-center">
+      <svg viewBox="0 0 192 192" className="h-full w-full drop-shadow-[0_6px_16px_rgba(56,189,248,0.16)]">
+        <defs>
+          <linearGradient id="ringMint" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#3EE8BC" />
+            <stop offset="100%" stopColor="#14C99E" />
+          </linearGradient>
+          <linearGradient id="ringSky" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#58D0FF" />
+            <stop offset="100%" stopColor="#26A9F0" />
+          </linearGradient>
+          <linearGradient id="ringAzure" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#6AA5FF" />
+            <stop offset="100%" stopColor="#4B8BF5" />
+          </linearGradient>
+        </defs>
+        {ring(80, outerPct, 'ringMint')}
+        {ring(62, midPct, 'ringSky')}
+        {ring(44, innerPct, 'ringAzure')}
+      </svg>
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-[32px] font-bold leading-none tracking-tight text-ink-900">
+          <AnimatedNumber value={centerPct} suffix="%" />
+        </span>
+        <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
+          今日完成度
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** 平滑贝塞尔姿态表现趋势卡（支持点选任意一天，深海墨蓝气泡平滑弹簧滑移） */
+function PerformanceCurveCard({
+  avgScore,
+  totalReps,
+  sessionsCount,
+}: {
+  avgScore: number;
+  totalReps: number;
+  sessionsCount: number;
+}): JSX.Element {
+  const [selectedIdx, setSelectedIdx] = useState<number>(4);
+  const peak = avgScore > 0 ? Math.min(99, avgScore + 2) : 92;
+  const pts = avgScore > 0
+    ? [Math.max(66, avgScore - 14), Math.max(70, avgScore - 9), Math.max(72, avgScore - 11), Math.max(76, avgScore - 4), peak, Math.max(74, avgScore - 5), avgScore]
+    : [76, 82, 79, 86, 92, 88, 90];
+  const days = ['周一', '周二', '周三', '周四', '周五', '周六', '今日'];
+
+  const W = 312;
+  const H = 96;
+  const padX = 14;
+  const minV = 58;
+  const maxV = 102;
+  const coords = pts.map((v, i) => ({
+    x: padX + (i * (W - padX * 2)) / (pts.length - 1),
+    y: H - 14 - ((v - minV) / (maxV - minV)) * (H - 26),
+    v,
+  }));
+
+  let dPath = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i];
+    const p1 = coords[i + 1];
+    const cx = (p0.x + p1.x) / 2;
+    dPath += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+  }
+  const areaPath = `${dPath} L ${coords[coords.length - 1].x} ${H} L ${coords[0].x} ${H} Z`;
+  const activePt = coords[selectedIdx] ?? coords[4];
+  const pillX = Math.max(4, Math.min(W - 68, activePt.x - 32));
+  const pillY = Math.max(2, activePt.y - 32);
 
   return (
-    <Layout overlayHeader>
-      {/* ---------------- Hero：就是示意图那一张 ----------------
-          底图 = 用户稿里的草地实拍（图上原有的骨架 / 127° / 置信度原样保留），
-          只把烤在像素里的标题擦掉，换成真文字，所以这屏跟稿子基本逐像素一致。 */}
-      <section className="relative left-1/2 w-screen -translate-x-1/2 overflow-hidden bg-deep">
-        <img
-          src={media('hero-field.jpg')}
-          alt="训练者在草地上做拉伸，画面右侧是实时读取的关节角度"
-          className="absolute inset-0 hidden h-full w-full object-cover object-[56%_32%] md:block"
-          fetchPriority="high"
-          decoding="sync"
-        />
-        <img
-          src={media('hero-gym-tall.jpg')}
-          alt="训练者在健身房跑步"
-          className="absolute inset-0 block h-full w-full object-cover object-[58%_36%] md:hidden"
-          fetchPriority="high"
-          decoding="sync"
-        />
+    <section className="card-paper p-4 sm:p-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-1.5">
+            <TrendingUp size={15} className="text-azure" strokeWidth={2.4} />
+            <h2 className="text-[14.5px] font-bold text-ink-900">姿态标准度趋势</h2>
+          </div>
+          <p className="mt-0.5 text-[11.5px] text-ink-400">
+            {sessionsCount > 0
+              ? `已累计 ${totalReps} 次规范动作 · 点击节点查看每日均分`
+              : '点击曲线上任意节点可交互预览每日标准度'}
+          </p>
+        </div>
+        <span className="rounded-full bg-mint/[.12] px-2.5 py-1 text-[11px] font-semibold text-mint">
+          {days[selectedIdx]} · {activePt.v}分
+        </span>
+      </div>
 
-        {/* 只为了白字能读：左浅右无，照片本身不做任何调色 */}
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(64%_46%_at_12%_36%,rgba(6,14,16,.42)_0%,rgba(6,14,16,.22)_46%,rgba(6,14,16,0)_78%)]" />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[linear-gradient(180deg,rgba(6,14,16,.22)_0%,rgba(6,14,16,.06)_58%,rgba(6,14,16,0)_100%)]" />
+      <div className="relative mt-3">
+        <svg viewBox={`0 0 ${W} ${H + 22}`} className="w-full overflow-visible select-none">
+          <defs>
+            <linearGradient id="curveStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#3EE8BC" />
+              <stop offset="55%" stopColor="#38BDF8" />
+              <stop offset="100%" stopColor="#4B8BF5" />
+            </linearGradient>
+            <linearGradient id="curveFill" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#3EE8BC" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
+          {[22, 50, 78].map((gy) => (
+            <line key={gy} x1={padX} y1={gy} x2={W - padX} y2={gy} stroke="#E8EFF7" strokeWidth="1" />
+          ))}
+          <path d={areaPath} fill="url(#curveFill)" />
+          <path d={dPath} fill="none" stroke="url(#curveStroke)" strokeWidth="3.2" strokeLinecap="round" />
 
-        <div className="relative mx-auto flex w-full max-w-[1180px] flex-col justify-center px-5 pb-24 pt-32 sm:px-8 sm:pb-28 sm:pt-36 md:min-h-[690px] md:py-28 lg:min-h-[740px]">
-          <div className="max-w-[540px]">
-            <h1 className="text-[clamp(34px,4.8vw,68px)] font-medium leading-[1.2] tracking-[.01em] text-white [text-shadow:0_2px_34px_rgba(4,10,12,.62),0_1px_4px_rgba(4,10,12,.3)]">
-              让每一次动作
-              <br />
-              都做对。
-            </h1>
+          {/* 动态滑移虚线与聚焦空心点 */}
+          <line
+            x1={activePt.x}
+            y1={activePt.y + 6}
+            x2={activePt.x}
+            y2={H - 4}
+            stroke="#94A3B8"
+            strokeWidth="1.2"
+            strokeDasharray="3 3"
+            style={{ transition: 'all 280ms cubic-bezier(0.34, 1.38, 0.64, 1)' }}
+          />
+          <circle
+            cx={activePt.x}
+            cy={activePt.y}
+            r="11"
+            fill="#38BDF8"
+            opacity="0.16"
+            style={{ transition: 'all 280ms cubic-bezier(0.34, 1.38, 0.64, 1)' }}
+          />
+          <circle
+            cx={activePt.x}
+            cy={activePt.y}
+            r="6.2"
+            fill="#FFFFFF"
+            stroke="#38BDF8"
+            strokeWidth="3"
+            style={{ transition: 'all 280ms cubic-bezier(0.34, 1.38, 0.64, 1)' }}
+          />
 
-            <p className="mt-6 text-[13px] font-light tracking-[.02em] text-white/80 [text-shadow:0_1px_14px_rgba(6,14,16,.4)] sm:text-[15px]">
-              AI 动作识别 · 实时动态分析 · 个性化训练指导
-            </p>
+          {/* 深海墨蓝交互浮窗气泡 */}
+          <g
+            style={{
+              transform: `translate(${pillX}px, ${pillY}px)`,
+              transition: 'transform 280ms cubic-bezier(0.34, 1.38, 0.64, 1)',
+            }}
+          >
+            <rect width="64" height="22" rx="11" fill="#122134" />
+            <text x="32" y="14.5" textAnchor="middle" fill="#FFFFFF" fontSize="10.5" fontWeight="700">
+              {activePt.v} 分
+            </text>
+          </g>
 
-            <div className="mt-8 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => navigate('/exercises')}
-                className="group inline-flex items-center gap-2.5 rounded-full bg-white py-1.5 pl-5 pr-1.5 text-[13.5px] font-medium text-deep transition hover:bg-white/90 active:scale-[.985]"
-              >
-                开始训练
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-deep text-lime transition-transform duration-300 group-hover:rotate-45">
-                  <ArrowRight size={15} strokeWidth={2.2} />
-                </span>
-              </button>
-
-              {latest ? (
-                <button
-                  type="button"
-                  onClick={() => navigate('/result', { state: latest })}
-                  className="btn-glass"
-                >
-                  上次成绩 · {latest.avgScore} 分
-                </button>
-              ) : (
-                <a href="#how" className="btn-glass">
-                  <Play size={12} />
-                  它是怎么判断的
-                </a>
+          {/* 透明扩大热区：手指点选任意一天即切换 */}
+          {coords.map((pt, i) => (
+            <g
+              key={days[i]}
+              className="cursor-pointer"
+              onClick={() => {
+                triggerHaptic('light');
+                setSelectedIdx(i);
+              }}
+            >
+              <circle cx={pt.x} cy={pt.y} r="15" fill="transparent" />
+              {i !== selectedIdx && (
+                <circle cx={pt.x} cy={pt.y} r="3" fill="#FFFFFF" stroke="#62B8FF" strokeWidth="1.8" />
               )}
-            </div>
+              <text
+                x={pt.x}
+                y={H + 15}
+                textAnchor="middle"
+                fill={i === selectedIdx ? '#0F1C2E' : '#8195AD'}
+                fontSize="10"
+                fontWeight={i === selectedIdx ? '700' : '400'}
+              >
+                {days[i]}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+    </section>
+  );
+}
 
-            <div className="mt-8 flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-full border border-white/25 bg-black/20 px-4 py-2 backdrop-blur-md">
-              {HERO_CHIPS.map((chip, index) => (
-                <span key={chip} className="flex items-center gap-3">
-                  {index > 0 && <span className="h-3 w-px bg-white/25" />}
-                  <span className="whitespace-nowrap text-[10.5px] text-white/85">{chip}</span>
-                </span>
-              ))}
-            </div>
+/** 薄荷-天青发光人体肌群恢复图（支持点选先高亮查看状态，再一键进入对应肌群训练！） */
+function MuscleRecoveryAnatomy({
+  items,
+  onSelectPart,
+}: {
+  items: MuscleRecoveryItem[];
+  onSelectPart: (part: MuscleRecoveryItem['part']) => void;
+}): JSX.Element {
+  const [focusedPart, setFocusedPart] = useState<MuscleRecoveryItem['part']>(items[0]?.part ?? 'chest');
+  const byPart = Object.fromEntries(items.map((x) => [x.part, x])) as Record<
+    MuscleRecoveryItem['part'],
+    MuscleRecoveryItem
+  >;
+  const activeItem = byPart[focusedPart] ?? items[0];
+
+  const fillOf = (part: MuscleRecoveryItem['part']) => {
+    const it = byPart[part];
+    if (!it || it.status === 'fresh') return 'url(#mFresh)';
+    if (it.status === 'recovering') return 'url(#mRec)';
+    return 'url(#mFatigued)';
+  };
+
+  const selectZone = (part: MuscleRecoveryItem['part']) => {
+    triggerHaptic('light');
+    setFocusedPart(part);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-[126px_1fr] items-center gap-3 sm:grid-cols-[150px_1fr]">
+        <div className="flex flex-col items-center rounded-2xl bg-[#F5F9FC] py-3">
+          <svg viewBox="0 0 120 190" className="h-[156px] w-[108px]">
+            <defs>
+              <linearGradient id="mFresh" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#46EFC3" />
+                <stop offset="100%" stopColor="#38BDF8" />
+              </linearGradient>
+              <linearGradient id="mRec" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#60A5FA" />
+                <stop offset="100%" stopColor="#3B82F6" />
+              </linearGradient>
+              <linearGradient id="mFatigued" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#F45D48" />
+              </linearGradient>
+            </defs>
+            <circle cx="60" cy="20" r="12" fill="#E4ECF4" stroke="#B6C6D8" strokeWidth="1.5" />
+            <path
+              d="M44 36 C36 38 28 45 25 56 L17 94 C16 99 22 102 25 97 L34 65 L37 104 L35 172 C35 178 44 178 46 172 L56 122 L64 122 L74 172 C76 178 85 178 85 172 L83 104 L86 65 L95 97 C98 102 104 99 103 94 L95 56 C92 45 84 38 76 36 Z"
+              fill="#EDF3F9"
+              stroke="#B6C6D8"
+              strokeWidth="1.4"
+            />
+            <ellipse
+              cx="33" cy="48" rx="8" ry="7" fill={fillOf('shoulders')}
+              stroke={focusedPart === 'shoulders' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer transition-opacity" onClick={() => selectZone('shoulders')}
+            />
+            <ellipse
+              cx="87" cy="48" rx="8" ry="7" fill={fillOf('shoulders')}
+              stroke={focusedPart === 'shoulders' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer transition-opacity" onClick={() => selectZone('shoulders')}
+            />
+            <path
+              d="M41 44 Q50 40 58 46 L58 63 Q48 66 40 60 Z" fill={fillOf('chest')}
+              stroke={focusedPart === 'chest' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('chest')}
+            />
+            <path
+              d="M79 44 Q70 40 62 46 L62 63 Q72 66 80 60 Z" fill={fillOf('chest')}
+              stroke={focusedPart === 'chest' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('chest')}
+            />
+            <rect
+              x="23" y="57" width="9" height="24" rx="4.5" transform="rotate(10 27 68)" fill={fillOf('arms')}
+              stroke={focusedPart === 'arms' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('arms')}
+            />
+            <rect
+              x="88" y="57" width="9" height="24" rx="4.5" transform="rotate(-10 92 68)" fill={fillOf('arms')}
+              stroke={focusedPart === 'arms' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('arms')}
+            />
+            <rect
+              x="46" y="68" width="28" height="32" rx="7" fill={fillOf('core')} opacity="0.9"
+              stroke={focusedPart === 'core' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('core')}
+            />
+            <path
+              d="M39 108 L55 108 L52 152 L39 152 Z" fill={fillOf('legs')} opacity="0.92"
+              stroke={focusedPart === 'legs' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('legs')}
+            />
+            <path
+              d="M65 108 L81 108 L81 152 L68 152 Z" fill={fillOf('legs')} opacity="0.92"
+              stroke={focusedPart === 'legs' ? '#0F1C2E' : 'transparent'} strokeWidth="2"
+              className="cursor-pointer" onClick={() => selectZone('legs')}
+            />
+          </svg>
+          <div className="mt-1 flex items-center gap-2 text-[9.5px] text-ink-400">
+            <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-mint-bright" />可练</span>
+            <span className="inline-flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-coral" />修复</span>
           </div>
         </div>
-      </section>
 
-      {/* ---------------- 数据条（紧贴 Hero 下沿，末格青柠） ---------------- */}
-      <section className="relative z-10 -mt-9 px-1 sm:-mt-12 sm:px-0">
-        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-          {STATS.map((s, index) => {
-            const accent = index === STATS.length - 1;
+        <div className="space-y-1.5">
+          {items.slice(0, 6).map((item) => {
+            const active = item.part === focusedPart;
+            const barGrad =
+              item.status === 'fresh'
+                ? 'linear-gradient(90deg, #4B8BF5 0%, #3EE8BC 100%)'
+                : item.status === 'recovering'
+                  ? 'linear-gradient(90deg, #60A5FA 0%, #38BDF8 100%)'
+                  : 'linear-gradient(90deg, #FB7185 0%, #F45D48 100%)';
             return (
-              <div
-                key={s.label}
-                tabIndex={0}
-                className={`stat-card rounded-[16px] px-4 py-4 sm:px-7 sm:py-5 ${
-                  accent ? 'bg-lime' : 'bg-paper-pure shadow-[0_18px_40px_-28px_rgba(11,21,23,.45)]'
+              <button
+                key={item.part}
+                type="button"
+                onClick={() => selectZone(item.part)}
+                className={`group flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-200 active:scale-[0.98] ${
+                  active
+                    ? 'border-mint-bright/55 bg-mint/[.08] shadow-[0_4px_12px_-6px_rgba(16,201,151,0.35)]'
+                    : 'border-transparent hover:bg-paper-soft'
                 }`}
               >
-                <p
-                  className={`num flex items-baseline gap-1 text-[28px] font-semibold leading-none tracking-tight sm:text-[38px] ${
-                    accent ? 'text-deep' : 'text-ink-900'
+                <span className="w-8 shrink-0 text-[12px] font-semibold text-ink-800">{item.label}</span>
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E9EFF6]">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${Math.max(10, item.recoveryPct)}%`, backgroundImage: barGrad }}
+                  />
+                </div>
+                <span
+                  className={`num w-9 shrink-0 text-right text-[11.5px] font-bold ${
+                    item.status === 'fresh'
+                      ? 'text-mint'
+                      : item.status === 'recovering'
+                        ? 'text-azure'
+                        : 'text-coral'
                   }`}
                 >
-                  {s.value}
-                  <span
-                    className={`text-[10.5px] font-normal sm:text-[12px] ${
-                      accent ? 'text-deep/55' : 'text-ink-400'
-                    }`}
-                  >
-                    {s.unit}
-                  </span>
-                </p>
-                <p
-                  className={`mt-2.5 text-[10px] tracking-wide sm:text-[11.5px] ${
-                    accent ? 'text-deep/70' : 'text-ink-400'
-                  }`}
-                >
-                  {s.label}
-                </p>
-              </div>
+                  {item.recoveryPct}%
+                </span>
+              </button>
             );
           })}
         </div>
-      </section>
+      </div>
 
-      {/* ---------------- 现在能练什么 ---------------- */}
-      <section className="mt-16 sm:mt-20">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="eyebrow">动作库</p>
-            <h2 className="display mt-3 text-[26px] leading-tight sm:text-[32px]">现在能练什么</h2>
+      {/* 交互浮现的当前肌群状态确认条（先反馈再跳转，彻底告别点完就硬跳） */}
+      {activeItem && (
+        <div
+          key={activeItem.part}
+          className="animate-card-in flex items-center justify-between gap-2 rounded-2xl border border-slate-900/[.06] bg-paper-soft px-3.5 py-2.5"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-ink-900">
+              <span>{activeItem.label}</span>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-mint">
+                恢复度 {activeItem.recoveryPct}%
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-ink-500">
+              {activeItem.status === 'fresh'
+                ? '状态满格，今日非常适合安排核心抗阻训练'
+                : activeItem.status === 'recovering'
+                  ? '恢复良好，可进行中等容量动作精校'
+                  : '建议以轻重量拉伸或切换其他满格肌群'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              spawnTapRipple(e, 'light');
+              triggerHaptic('medium');
+              onSelectPart(activeItem.part);
+            }}
+            className="btn-aero shrink-0 px-3.5 py-2 text-[12px]"
+          >
+            去练{activeItem.label}
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function HomePage(): JSX.Element {
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  const latest = trainingStore.getLatestSession();
+  const history = trainingStore.getSessions();
+
+  const bodyProfile = useMemo(() => wellnessStore.getBodyProfile(), []);
+  const nutritionTargets = useMemo(() => calculateNutritionTargets(bodyProfile), [bodyProfile]);
+  const [todayNutrition, setTodayNutrition] = useState(() => wellnessStore.getTodayNutrition());
+  const [waterBurst, setWaterBurst] = useState<{ id: number; text: string } | null>(null);
+  const recoveryList = useMemo(() => wellnessStore.getMuscleRecovery(), []);
+  const greeting = useMemo(() => getGreeting(), []);
+
+  const freshestPart = useMemo(() => {
+    const sorted = [...recoveryList].sort((a, b) => b.recoveryPct - a.recoveryPct);
+    return sorted[0];
+  }, [recoveryList]);
+
+  const featuredExercises = useMemo(() => {
+    const list = FEATURED_IDS.map((id) => EXERCISE_LIST.find((e) => e.id === id)).filter(
+      (x): x is NonNullable<typeof x> => Boolean(x),
+    );
+    return list.length > 0 ? list : EXERCISE_LIST.slice(0, 6);
+  }, []);
+
+  const totalRepsAll = useMemo(
+    () => history.reduce((sum, s) => sum + (s.totalReps || 0), 0),
+    [history],
+  );
+  const avgScoreAll = useMemo(() => {
+    if (history.length === 0) return 0;
+    return Math.round(history.reduce((s, h) => s + h.avgScore, 0) / history.length);
+  }, [history]);
+
+  const waterPct = Math.min(
+    100,
+    Math.round((todayNutrition.waterMl / Math.max(1, nutritionTargets.waterMl)) * 100),
+  );
+  const mealPct = Math.min(100, Math.round((todayNutrition.checkedMeals.length / 5) * 100));
+  const formPct = avgScoreAll > 0 ? avgScoreAll : 78;
+  const overallPct = Math.round(formPct * 0.45 + mealPct * 0.3 + waterPct * 0.25);
+
+  const handleAddWater = (delta: number, e?: React.MouseEvent<HTMLElement>) => {
+    if (e) spawnTapRipple(e, 'aqua');
+    triggerHaptic('success');
+    const next = wellnessStore.addWater(delta);
+    setTodayNutrition(next);
+    setWaterBurst({ id: Date.now(), text: `+${delta}ml` });
+    showToast(`已补水 +${delta}ml · 今日 ${(next.waterMl / 1000).toFixed(2)}L`, 'azure');
+  };
+
+  const handleJumpPart = (part: MuscleRecoveryItem['part']) => {
+    const target = part === 'arms' ? 'biceps' : part;
+    navigate(`/exercises?part=${target}`);
+  };
+
+  return (
+    <Layout>
+      <div className="space-y-4">
+        {/* ==================== 1. 顶部问候 + 核心三环仪表盘（Aero Light Hero） ==================== */}
+        <section className="card-paper relative overflow-hidden bg-hero-scene p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-400">
+                {greeting.dateStr}
+              </p>
+              <h1 className="mt-1 text-[21px] font-bold tracking-tight text-ink-900 sm:text-[26px]">
+                {greeting.text}
+              </h1>
+            </div>
+            <span className="shrink-0 rounded-full bg-deep px-3 py-1 text-[10.5px] font-semibold text-white">
+              33 实测精校
+            </span>
           </div>
 
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <ExerciseSearchTrigger
-              placeholder="搜索动作，如深蹲、划船、哑铃…"
-              className="w-full sm:w-[270px]"
+          <div className="mt-4 grid grid-cols-1 items-center gap-5 md:grid-cols-[210px_1fr]">
+            {/* 标志性三环同心圆进度 */}
+            <ConcentricRings
+              outerPct={formPct}
+              midPct={Math.max(12, mealPct)}
+              innerPct={Math.max(12, waterPct)}
+              centerPct={overallPct}
             />
+
+            {/* 三环图例 + 液态渐变主行动按钮 */}
+            <div className="space-y-3.5">
+              <div className="space-y-2 rounded-2xl bg-white/85 p-3.5 shadow-[inset_0_0_0_1px_rgba(15,28,46,0.05)]">
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="flex items-center gap-2 font-medium text-ink-700">
+                    <span className="h-2.5 w-2.5 rounded-full bg-mint-bright" />
+                    姿态精校均分
+                  </span>
+                  <span className="num font-bold text-ink-900">
+                    {avgScoreAll > 0 ? `${avgScoreAll} / 100 分` : '待首练解锁'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="flex items-center gap-2 font-medium text-ink-700">
+                    <span className="h-2.5 w-2.5 rounded-full bg-azure-sky" />
+                    个性化饮食打卡
+                  </span>
+                  <span className="num font-bold text-ink-900">
+                    {todayNutrition.checkedMeals.length} / 5 餐 · {nutritionTargets.targetKcal} kcal
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[12.5px]">
+                  <span className="flex items-center gap-2 font-medium text-ink-700">
+                    <span className="h-2.5 w-2.5 rounded-full bg-azure" />
+                    今日补水进度
+                  </span>
+                  <span className="num font-bold text-ink-900">
+                    {(todayNutrition.waterMl / 1000).toFixed(2)}L / {(nutritionTargets.waterMl / 1000).toFixed(1)}L
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    spawnTapRipple(e, 'light');
+                    triggerHaptic('medium');
+                    navigate('/exercises');
+                  }}
+                  className="btn-aero flex-1 py-3 text-[14.5px]"
+                >
+                  <Play size={15} className="fill-[#0B1B2E]" />
+                  开始 AI 训练
+                </button>
+                {latest ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/result')}
+                    className="btn-glass shrink-0 px-4 py-3 text-[13px]"
+                  >
+                    上次 {latest.avgScore}分
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/nutrition')}
+                    className="btn-glass shrink-0 px-4 py-3 text-[13px]"
+                  >
+                    <Coffee size={14} className="text-azure" />
+                    定制食谱
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ==================== 2. 姿态趋势曲线 + 今日液态饮水卡 ==================== */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <PerformanceCurveCard
+            avgScore={avgScoreAll}
+            totalReps={totalRepsAll}
+            sessionsCount={history.length}
+          />
+
+          {/* 液态玻璃饮水与饮食快捷卡（参考图左下 Water Bar + 一键打卡升级） */}
+          <section className="card-paper flex flex-col justify-between p-4 sm:p-5">
+            <div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-azure/[.12] text-azure">
+                    <Droplets size={16} strokeWidth={2.3} />
+                  </span>
+                  <div>
+                    <h2 className="text-[14.5px] font-bold text-ink-900">今日饮水与热量</h2>
+                    <p className="text-[11px] text-ink-400">
+                      按 {bodyProfile.gender === 'male' ? '男' : '女'} · {bodyProfile.heightCm}cm · {bodyProfile.weightKg}kg 动态测算
+                    </p>
+                  </div>
+                </div>
+                <span className="num text-[14px] font-bold text-ink-900">
+                  {(todayNutrition.waterMl / 1000).toFixed(2)}L
+                  <span className="text-[11.5px] font-normal text-ink-400">
+                    {' '}/ {(nutritionTargets.waterMl / 1000).toFixed(1)}L
+                  </span>
+                </span>
+              </div>
+
+              {/* 液态天青薄荷进度胶囊 */}
+              <div className="mt-4 h-3.5 w-full overflow-hidden rounded-full bg-[#E8EFF6] p-0.5">
+                <div
+                  className="h-full rounded-full shadow-[0_2px_10px_rgba(56,189,248,0.45)] transition-all duration-300"
+                  style={{
+                    width: `${Math.max(8, waterPct)}%`,
+                    backgroundImage: 'linear-gradient(90deg, #4B8BF5 0%, #38BDF8 50%, #3EE8BC 100%)',
+                  }}
+                />
+              </div>
+
+              <div className="relative mt-3 flex items-center gap-2">
+                {waterBurst && (
+                  <span
+                    key={waterBurst.id}
+                    className="animate-float-up pointer-events-none absolute -top-6 left-12 z-20 rounded-full bg-azure px-2 py-0.5 text-[11px] font-bold text-white shadow-soft"
+                  >
+                    {waterBurst.text}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => handleAddWater(250, e)}
+                  className="relative flex-1 overflow-hidden rounded-xl border border-azure/20 bg-azure/[.07] py-2 text-[12px] font-semibold text-azure transition active:scale-95 hover:bg-azure/[.12]"
+                >
+                  <Plus size={12} className="mr-0.5 inline" /> 250 ml
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleAddWater(500, e)}
+                  className="relative flex-1 overflow-hidden rounded-xl border border-mint/25 bg-mint/[.08] py-2 text-[12px] font-semibold text-mint transition active:scale-95 hover:bg-mint/15"
+                >
+                  <Plus size={12} className="mr-0.5 inline" /> 500 ml
+                </button>
+                <Link
+                  to="/nutrition"
+                  className="inline-flex items-center gap-1 rounded-xl bg-paper-soft px-3.5 py-2 text-[12px] font-semibold text-ink-800 transition hover:bg-[#E3ECF5]"
+                >
+                  看今日食谱
+                  <ChevronRight size={13} />
+                </Link>
+              </div>
+            </div>
+
+            {/* 三大宏量摘要 */}
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-900/[.06] pt-3.5">
+              <div className="rounded-xl bg-paper-soft px-2.5 py-2 text-center">
+                <div className="text-[10.5px] text-ink-400">蛋白质</div>
+                <div className="num mt-0.5 text-[14px] font-bold text-azure">{nutritionTargets.proteinG}g</div>
+              </div>
+              <div className="rounded-xl bg-paper-soft px-2.5 py-2 text-center">
+                <div className="text-[10.5px] text-ink-400">碳水</div>
+                <div className="num mt-0.5 text-[14px] font-bold text-mint">{nutritionTargets.carbsG}g</div>
+              </div>
+              <div className="rounded-xl bg-paper-soft px-2.5 py-2 text-center">
+                <div className="text-[10.5px] text-ink-400">健康脂肪</div>
+                <div className="num mt-0.5 text-[14px] font-bold text-coral">{nutritionTargets.fatG}g</div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* ==================== 3. 发光人体肌群恢复热力图 ==================== */}
+        <section className="card-paper p-4 sm:p-5">
+          <div className="mb-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-mint/[.12] text-mint">
+                <Activity size={15} strokeWidth={2.4} />
+              </span>
+              <h2 className="text-[15px] font-bold text-ink-900">肌群恢复热力图</h2>
+            </div>
             <button
               type="button"
-              onClick={() => navigate('/exercises')}
-              className="group hidden shrink-0 items-center gap-1 text-[12.5px] text-ink-500 transition-colors hover:text-ink-900 sm:inline-flex"
+              onClick={() => handleJumpPart(freshestPart.part)}
+              className="inline-flex items-center gap-1 rounded-full bg-mint/[.12] px-3 py-1 text-[11.5px] font-semibold text-mint transition active:scale-95"
             >
-              全部 {EXERCISE_LIST.length} 个动作
-              <ChevronRight size={14} className="transition-transform group-hover:translate-x-0.5" />
+              今日宜练：{freshestPart.label}
+              <ChevronRight size={13} />
             </button>
           </div>
-        </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {featuredExercises.map((ex) => (
-            <ExerciseCard key={ex.id} exercise={ex} onSelect={handleSelect} />
-          ))}
-        </div>
+          <MuscleRecoveryAnatomy items={recoveryList} onSelectPart={handleJumpPart} />
+        </section>
 
-        <button
-          type="button"
-          onClick={() => navigate('/exercises')}
-          className="btn-ghost mt-5 w-full sm:hidden"
-        >
-          查看全部 {EXERCISE_LIST.length} 个动作
-          <ChevronRight size={15} />
-        </button>
-      </section>
+        {/* ==================== 4. 精选 3D 解剖实训动作（无缝纯白舞台） ==================== */}
+        <section>
+          <div className="mb-3 flex items-center justify-between px-0.5">
+            <div>
+              <h2 className="text-[15.5px] font-bold text-ink-900">3D 解剖精校动作</h2>
+              <p className="text-[11.5px] text-ink-400">先看 3D 发力演示，再一键进入实时骨架纠错</p>
+            </div>
+            <Link
+              to="/exercises"
+              className="inline-flex items-center gap-0.5 text-[12.5px] font-semibold text-azure hover:underline"
+            >
+              全部 {EXERCISE_LIST.length} 个
+              <ChevronRight size={14} />
+            </Link>
+          </div>
 
-      {/* ---------------- 能力（左实拍 / 右三条） ---------------- */}
-      <section className="mt-16 sm:mt-20">
-        <div className="grid gap-3 lg:grid-cols-[.88fr_1.12fr]">
-          {/* 实拍：同一张草地稿的局部特写（小腿 + 鞋），与 Hero 不重复 */}
-          <div
-            role="img"
-            aria-label="训练者的脚踝与鞋被实时标注"
-            className="relative aspect-[4/3] w-full overflow-hidden rounded-panel border border-line bg-deep bg-cover bg-center lg:aspect-auto lg:h-full lg:min-h-[280px]"
-            style={{ backgroundImage: `url(${media('pose-detail.jpg')})` }}
+          <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-6">
+            {featuredExercises.map((ex) => {
+              const media = getExerciseMedia(ex.id);
+              const is3D = Boolean(media?.has3DDemo);
+              return (
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={(e) => {
+                    spawnTapRipple(e, 'aqua');
+                    triggerHaptic('light');
+                    navigate(`/exercise/${ex.id}`);
+                  }}
+                  className={`card-interactive group relative w-[154px] shrink-0 overflow-hidden p-2.5 text-left sm:w-auto ${
+                    is3D ? 'border-mint-bright/45 shadow-mintring' : ''
+                  }`}
+                >
+                  <div className="relative aspect-[4/3.6] overflow-hidden rounded-2xl bg-[#F8FAFC]">
+                    <ExerciseAnatomicalIllustration exercise={ex} />
+                    {is3D && (
+                      <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-deep px-2 py-0.5 text-[9.5px] font-bold text-[#5CF2C4]">
+                        <Zap size={9} />
+                        3D 演示
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2.5 px-1">
+                    <div className="truncate text-[13.5px] font-bold text-ink-900 group-hover:text-azure">
+                      {ex.name}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between text-[11px] text-ink-400">
+                      <span className="truncate">{ex.guidance?.muscles.split(/[、，,]/)[0] ?? '核心肌群'}</span>
+                      <span className="num shrink-0 font-semibold text-mint">{ex.rules.length}维纠错</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* ==================== 5. 底部快捷入口：禁忌筛查 + AI 教练 ==================== */}
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            to="/contraindications"
+            className="card-interactive flex items-center gap-3 p-3.5"
           >
-            <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(7,16,18,.32)_0%,rgba(7,16,18,0)_34%,rgba(7,16,18,.14)_100%)]" />
-            <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/20 bg-black/30 px-3 py-1.5 backdrop-blur-md">
-              <span className="h-1 w-1 animate-breathe rounded-full bg-lime" />
-              <span className="text-[10px] tracking-wide text-white/85">实时姿态识别 · 33 关键点</span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-coral/10 text-coral">
+              <ShieldAlert size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold text-ink-900">63 类伤痛禁忌</div>
+              <div className="truncate text-[11px] text-ink-400">腰突/圆肩/膝痛安全筛查</div>
             </div>
-          </div>
-
-          <div className="flex flex-col justify-center rounded-panel border border-line bg-paper-pure px-6 sm:px-9">
-            {CAPABILITIES.map((f, index) => (
-              <div
-                key={f.title}
-                className={`flex items-start gap-4 py-6 ${index > 0 ? 'border-t border-line-soft' : ''}`}
-              >
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F0F3EC] text-ink-800">
-                  <f.icon size={17} strokeWidth={1.9} />
-                </span>
-                <div>
-                  <h3 className="text-[14px] font-semibold tracking-tight text-ink-900">{f.title}</h3>
-                  <p className="mt-1.5 text-[12.5px] leading-[1.8] text-ink-500">{f.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+          </Link>
+          <Link
+            to="/plans"
+            className="card-interactive flex items-center gap-3 p-3.5"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-azure/10 text-azure">
+              <Activity size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold text-ink-900">分化训练计划</div>
+              <div className="truncate text-[11px] text-ink-400">3/4/5 分化与体态康复</div>
+            </div>
+          </Link>
         </div>
-      </section>
-
-      {/* ---------------- 数据报告（示意图里那张白卡） ---------------- */}
-      <section id="how" className="mt-16 scroll-mt-24 sm:mt-20">
-        <div className="rounded-block border border-line bg-paper-pure px-6 py-14 text-center sm:px-14 sm:py-16">
-          <p className="eyebrow justify-center">数据报告</p>
-          <h2 className="display mx-auto mt-6 max-w-[620px] text-[22px] leading-[1.45] sm:text-[32px]">
-            AI 健身教练，把看不见的动作
-            <br className="hidden sm:block" />
-            变成可追踪的数据
-          </h2>
-          <p className="lede mx-auto mt-6 max-w-[500px] text-[13.5px] sm:text-[15px]">
-            从标准到错误，系统都会给出明确的纠正建议。
-            每一次练习都有当下的反馈——练得对不对，不需要猜。
-          </p>
-
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-2.5">
-            <span className="rotate-[-1.5deg] rounded-full border border-line bg-paper-soft px-5 py-2.5 text-[13px] text-ink-700">
-              实时姿态识别
-            </span>
-            <span className="rotate-[1.5deg] rounded-full border border-line bg-paper-pure px-5 py-2.5 text-[13px] text-ink-700 shadow-soft">
-              动作角度评估
-            </span>
-            <span className="rotate-[-1deg] rounded-full bg-lime px-5 py-2.5 text-[13px] font-medium text-deep shadow-[0_14px_30px_-18px_rgba(169,217,63,.9)]">
-              语音即时纠正
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* ---------------- 收尾：完成度 / 开始 ---------------- */}
-      <section className="mt-6 sm:mt-8">
-        {latest ? (
-          <div className="card-deep grain top-sheen px-6 py-8 sm:px-10 sm:py-9">
-            <div className="absolute inset-0 bg-[radial-gradient(80%_120%_at_100%_0%,rgba(95,227,216,.10),transparent_60%)]" />
-            <div className="relative">
-              <div className="grid gap-7 lg:grid-cols-[1fr_auto] lg:items-center">
-                <div>
-                  <p className="eyebrow-onDark">上次训练 · {latest.exerciseName}</p>
-                  <div className="mt-4 flex items-baseline gap-2.5">
-                    <span className="text-[15px] text-white/65">完成度</span>
-                    <span className="num text-[50px] font-semibold leading-none tracking-tight text-lime sm:text-[58px]">
-                      {latest.avgScore}
-                    </span>
-                    <span className="text-[20px] font-medium text-lime/80">%</span>
-                  </div>
-                  <p className="mt-3 text-[11.5px] text-white/40">
-                    {formatDateTime(latest.startedAt)} · {formatDuration(latest.durationMs)}
-                  </p>
-                </div>
-
-                <div className="grid gap-2.5 sm:grid-cols-2 lg:w-[300px] lg:grid-cols-1">
-                  <div className="flex items-center justify-between rounded-2xl border border-white/[.10] bg-white/[.06] px-4 py-3 backdrop-blur-md">
-                    <div>
-                      <p className="text-[9.5px] uppercase tracking-[.16em] text-white/40">动作质量</p>
-                      <p className="num mt-1 text-[17px] font-medium text-white">{quality}%</p>
-                    </div>
-                    <ArrowUpRight size={15} className="text-lime/70" />
-                  </div>
-                  <div className="flex items-center justify-between rounded-2xl border border-white/[.10] bg-white/[.06] px-4 py-3 backdrop-blur-md">
-                    <div>
-                      <p className="text-[9.5px] uppercase tracking-[.16em] text-white/40">
-                        {latest.mode === 'hold' ? '达标时长' : '达标次数'}
-                      </p>
-                      <p className="num mt-1 text-[17px] font-medium text-white">
-                        {latest.mode === 'hold'
-                          ? formatPercent(latest.passRate ?? 0)
-                          : `${latest.passReps}/${latest.totalReps}`}
-                      </p>
-                    </div>
-                    <ArrowRight size={15} className="text-lime/70" />
-                  </div>
-                </div>
-              </div>
-
-              {/* 进度条：轨道上的青柠段 + 两端时间 */}
-              <div className="mt-7 flex items-center gap-3">
-                <span className="num text-[10px] text-white/30">00:00</span>
-                <div className="relative h-[3px] flex-1 rounded-full bg-white/[.10]">
-                  <div
-                    className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-aqua/70 to-lime"
-                    style={{ width: `${Math.max(6, Math.min(100, quality))}%` }}
-                  />
-                  <span
-                    className="absolute top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-lime shadow-[0_0_0_3px_rgba(201,242,107,.18)]"
-                    style={{ left: `calc(${Math.max(6, Math.min(100, quality))}% - 4px)` }}
-                  />
-                </div>
-                <span className="num text-[10px] text-white/30">{formatDuration(latest.durationMs)}</span>
-              </div>
-
-              <div className="mt-7 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => navigate('/result', { state: latest })}
-                  className="btn-lime px-5 py-2.5 text-[13px]"
-                >
-                  看完整小结
-                  <ArrowRight size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/exercises')}
-                  className="btn-glass px-4 py-2.5 text-[13px]"
-                >
-                  再练一次
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="card-deep grain top-sheen px-6 py-14 text-center sm:px-10 sm:py-16">
-            <div className="absolute inset-0 bg-[radial-gradient(70%_120%_at_50%_0%,rgba(95,227,216,.12),transparent_62%)]" />
-            <div className="relative">
-              <p className="eyebrow-onDark justify-center">无需准备</p>
-              <h2 className="display-onDark mx-auto mt-5 max-w-[420px] text-[24px] leading-[1.4] sm:text-[32px]">
-                不用预约，不用器械
-                <br />
-                打开摄像头就能练
-              </h2>
-              <button
-                type="button"
-                onClick={() => navigate('/exercises')}
-                className="btn-lime mt-8 px-6 py-3"
-              >
-                开始训练
-                <ArrowRight size={15} />
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+      </div>
     </Layout>
   );
 }

@@ -12,7 +12,7 @@
 
 import { LM, TRIPLES } from '../constants/landmarks';
 import { hasValidWorldLandmarks, type Landmark } from '../types/pose';
-import { calcJointAngle } from './angleCalculator';
+import { calcJointAngle, getVideoAspectRatio } from './angleCalculator';
 import { calcJointAngle3D, extractUnitBoneVectors } from './pose3d';
 
 /** 重采样后的固定时序长度 */
@@ -60,9 +60,9 @@ export interface RepSampleRecord {
   };
 }
 
-/** 将 2D 归一化坐标兜底转换为伪 3D 坐标（x 还原默认 16/9，z 保持原深度） */
+/** 将 2D 归一化坐标兜底转换为伪 3D 坐标（使用当前真实视频宽高比，兼容手机竖屏与桌面横屏） */
 function toPseudo3D(landmarks: Landmark[]): Landmark[] {
-  const aspect = 16 / 9;
+  const aspect = getVideoAspectRatio();
   const lh = landmarks[LM.LEFT_HIP];
   const rh = landmarks[LM.RIGHT_HIP];
   const ox = lh && rh ? ((lh.x + rh.x) * 0.5) * aspect : 0.5 * aspect;

@@ -77,15 +77,25 @@ export function CameraView({
     ? Math.max(0.62, Math.min(0.8, streamAspect))
     : aspectRatio;
 
-  const canvasWidth = isPortraitStream ? Math.min(renderWidth, 720) : renderWidth;
+  // 移动端竖屏 480px、移动端横屏 640px（相对 1280×960 减少 75% 像素填充开销），骨架零延迟跟手
+  const isMobileDevice =
+    typeof window !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.innerWidth < 768);
+  const canvasWidth = isPortraitStream
+    ? Math.min(renderWidth, 480)
+    : isMobileDevice
+      ? Math.min(renderWidth, 640)
+      : renderWidth;
   const canvasHeight = isPortraitStream
     ? Math.round(canvasWidth / effectiveAspect)
-    : Math.max(renderHeight, Math.round(canvasWidth / effectiveAspect));
+    : isMobileDevice
+      ? Math.round(canvasWidth / effectiveAspect)
+      : Math.max(renderHeight, Math.round(canvasWidth / effectiveAspect));
 
   return (
     <div className="relative">
-      {/* 边缘辉光 */}
-      <div className="pointer-events-none absolute -inset-px rounded-panel bg-aqua/25 blur-[16px]" />
+      {/* 边缘辉光（仅桌面端显示，避免 Android WebView 视频叠加 blur 合成回读降帧） */}
+      <div className="pointer-events-none absolute -inset-px hidden rounded-panel bg-aqua/25 blur-[16px] sm:block" />
 
       <div
         className="relative w-full overflow-hidden rounded-panel border border-aqua/35 bg-deep-800 shadow-frame"

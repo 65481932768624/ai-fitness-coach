@@ -30,19 +30,37 @@ interface WakeLockSentinelLike {
   release: () => Promise<void>;
 }
 
+interface FormEdgeNativeBridge {
+  setKeepScreenOn?: (keepOn: boolean) => void;
+}
+
+function setNativeKeepScreenOn(keepOn: boolean): void {
+  try {
+    const win = window as unknown as { FormEdgeNative?: FormEdgeNativeBridge };
+    win.FormEdgeNative?.setKeepScreenOn?.(keepOn);
+  } catch {
+    // 非 Android APK 环境静默忽略
+  }
+}
+
 /**
  * 训练期间保持手机屏幕常亮（防止路演或长时间跟练自动息屏）。
+ * 同步桥接 Android 原生 FLAG_KEEP_SCREEN_ON 与标准 Screen Wake Lock API。
  * 返回清理函数，在暂停/结束训练或卸载组件时调用。
  */
 export function acquireScreenWakeLock(): () => void {
   if (typeof navigator === 'undefined' || typeof document === 'undefined') {
     return () => {};
   }
+  setNativeKeepScreenOn(true);
+
   const nav = navigator as unknown as {
     wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
   };
   if (!nav.wakeLock?.request) {
-    return () => {};
+    return () => {
+      setNativeKeepScreenOn(false);
+    };
   }
 
   let sentinel: WakeLockSentinelLike | null = null;
@@ -77,6 +95,7 @@ export function acquireScreenWakeLock(): () => void {
 
   return () => {
     active = false;
+    setNativeKeepScreenOn(false);
     document.removeEventListener('visibilitychange', onVisibility);
     if (sentinel) {
       void sentinel.release().catch(() => {});

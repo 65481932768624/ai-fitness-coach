@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base application theme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#F4F7FB</item>
+        <item name="colorPrimaryDark">#F4F7FB</item>
+        <item name="colorAccent">#10C997</item>
+        <item name="android:windowBackground">#F4F7FB</item>
+    </style>
+
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">#F4F7FB</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">#F4F7FB</item>
+        <item name="android:background">@drawable/splash</item>
+    </style>
+</resources>

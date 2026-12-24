@@ -79,15 +79,20 @@ export function usePoseEngine(
   canvasRef: React.RefObject<HTMLCanvasElement>,
 ): UsePoseEngineResult {
   const engineRef = useRef<PoseEngine | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const startSeqRef = useRef<number>(0);
   const lastUiUpdateRef = useRef<number>(0);
   const [snapshot, setSnapshot] = useState<FrameSnapshot>(EMPTY_SNAPSHOT);
   const [isReady, setIsReady] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** 卸载时销毁引擎 */
+  /** 卸载时销毁引擎并取消未完成的异步初始化 */
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      startSeqRef.current += 1;
       if (engineRef.current) {
         engineRef.current.destroy();
         engineRef.current = null;
@@ -104,6 +109,8 @@ export function usePoseEngine(
         return;
       }
 
+      const reqSeq = ++startSeqRef.current;
+
       // 复用已有引擎，或新建
       if (!engineRef.current) {
         engineRef.current = new PoseEngine();
@@ -114,12 +121,24 @@ export function usePoseEngine(
       setSnapshot(EMPTY_SNAPSHOT);
       lastUiUpdateRef.current = 0;
 
-      // 节流快照
+      // 节流快照：常规状态按 200ms 节流降渲染压力，但新计次或新摇晃/耸肩/严重违规立刻透传，绝不吞掉告警
+      let prevRepCount = 0;
+      let prevUrgentKey = '';
       engine.onFrame((snap) => {
+        if (!mountedRef.current) return;
         const now = performance.now();
-        if (now - lastUiUpdateRef.current < UI_UPDATE_INTERVAL_MS) {
+        // 不再把每帧变化的 timestampMs 塞进 key，避免击穿 200ms UI 节流并反复重置预警条倒计时；
+        // 同时当严重告警从「有」变「无」时立刻透传，保证用户弯到位/抬到位后红条秒消
+        const urgentKey = snap.violations
+          .filter((v) => v.ruleId === 'sway' || v.ruleId === 'shrug' || v.severity === 'error')
+          .map((v) => `${v.ruleId}:${v.message}`)
+          .join('|');
+        const isUrgentChange = snap.repCount !== prevRepCount || urgentKey !== prevUrgentKey;
+        if (!isUrgentChange && now - lastUiUpdateRef.current < UI_UPDATE_INTERVAL_MS) {
           return;
         }
+        prevRepCount = snap.repCount;
+        prevUrgentKey = urgentKey;
         lastUiUpdateRef.current = now;
         setSnapshot(snap);
       });
@@ -134,6 +153,10 @@ export function usePoseEngine(
       setError(null);
       let initialized = false;
       for (const path of candidates) {
+        if (!mountedRef.current || reqSeq !== startSeqRef.current) {
+          engine.destroy();
+          return;
+        }
         try {
           await engine.init(video, canvas, config, path);
           initialized = true;
@@ -141,6 +164,15 @@ export function usePoseEngine(
         } catch (err) {
           console.warn(`[usePoseEngine] 模型加载失败 (${path})，尝试下一候选`, err);
         }
+      }
+
+      // 异步模型加载完成前页面若已退出，必须立即销毁 WebGL/WASM 防止孤儿 rAF 泄漏
+      if (!mountedRef.current || reqSeq !== startSeqRef.current) {
+        engine.destroy();
+        if (engineRef.current === engine) {
+          engineRef.current = null;
+        }
+        return;
       }
 
       if (initialized) {

@@ -163,7 +163,7 @@ const ANALYSIS_SPECS: Record<string, ExerciseAnalysisSpec> = {
     angles: [
       { name: '左肘角', triple: [LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST] },
       { name: '右肘角', triple: [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST] },
-      { name: '躯干倾角', triple: [LM.LEFT_SHOULDER, LM.LEFT_HIP, LM.LEFT_KNEE] },
+      { name: '坐姿髋角', triple: [LM.LEFT_SHOULDER, LM.LEFT_HIP, LM.LEFT_KNEE] },
     ],
   },
 };
@@ -324,9 +324,15 @@ export class RepBuffer {
     const avgFrameMs = n > 1 ? durationMs / (n - 1) : 33;
     const bottomStallMs = Math.round(stallCount * avgFrameMs);
 
-    // 下放/上升耗时（以极值点为界）
-    const eccentricMs = series[minIdx].t - series[0].t;
-    const concentricMs = series[n - 1].t - series[minIdx].t;
+    // 区分离心优先（深蹲/卧推）与向心优先（弯举/下拉/侧平举）的发力与回放阶段耗时
+    const firstHalfMs = series[minIdx].t - series[0].t;
+    const secondHalfMs = series[n - 1].t - series[minIdx].t;
+    const concentricFirst =
+      this.exerciseId === 'db-curl' ||
+      this.exerciseId === 'wide-pulldown' ||
+      this.exerciseId === 'db-lateral-raise';
+    const eccentricMs = concentricFirst ? secondHalfMs : firstHalfMs;
+    const concentricMs = concentricFirst ? firstHalfMs : secondHalfMs;
 
     // 左右对称（如果有双侧角度）
     let asymmetry: number | null = null;

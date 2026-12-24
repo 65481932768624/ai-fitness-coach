@@ -194,14 +194,14 @@ export function PlanBuilderPage(): JSX.Element {
           </div>
           <div className="flex items-center gap-2">
             {dirty && (
-              <span className="rounded-full bg-[#FFF4E5] px-2.5 py-1 text-[10.5px] text-[#A15C00]">
+              <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-[10.5px] text-amber-300">
                 有未保存修改
               </span>
             )}
             <button
               type="button"
               onClick={doSave}
-              className="inline-flex items-center gap-1.5 rounded-full bg-deep px-4 py-2 text-[12px] font-medium text-lime transition hover:opacity-90"
+              className="btn-lime px-4 py-2 text-[12px]"
             >
               <Save size={12} strokeWidth={2.4} />
               保存
@@ -209,7 +209,7 @@ export function PlanBuilderPage(): JSX.Element {
             <button
               type="button"
               onClick={doSaveAs}
-              className="rounded-full border border-line px-3.5 py-2 text-[12px] text-ink-600 transition-colors hover:border-ink-300"
+              className="rounded-full border border-line px-3.5 py-2 text-[12px] text-ink-600 transition-colors hover:border-azure/35 hover:text-ink-900"
             >
               另存为
             </button>
@@ -248,8 +248,8 @@ export function PlanBuilderPage(): JSX.Element {
                     onClick={() => setPart(f.k)}
                     className={`shrink-0 rounded-full border px-2.5 py-1 text-[10.5px] transition-colors ${
                       part === f.k
-                        ? 'border-deep bg-deep text-lime'
-                        : 'border-line text-ink-500 hover:border-ink-300'
+                        ? 'border-transparent bg-aero-cta font-semibold text-[#0A1B2E] shadow-soft'
+                        : 'border-line text-ink-500 hover:border-azure/35 hover:text-ink-900'
                     }`}
                   >
                     {f.l}
@@ -330,7 +330,7 @@ export function PlanBuilderPage(): JSX.Element {
                 <span>{sets} 组</span>
                 <span>约 {estMinutes} 分钟</span>
                 {sets > 30 && (
-                  <span className="rounded-full bg-[#FFF4E5] px-2 py-[1px] text-[#A15C00]">
+                  <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-[1px] text-amber-300">
                     组数偏多
                   </span>
                 )}
@@ -393,7 +393,7 @@ export function PlanBuilderPage(): JSX.Element {
                       <input
                         value={it.reps}
                         onChange={(e) => updateItem(it.rowId, { reps: e.target.value.slice(0, 16) })}
-                        className="w-[86px] shrink-0 rounded-full border border-line px-2 py-1 text-center text-[11.5px] text-ink-800 focus:border-ink-300 focus:outline-none"
+                        className="w-[86px] shrink-0 rounded-full border border-line bg-paper-soft px-2 py-1 text-center text-[11.5px] text-ink-800 focus:border-azure/50 focus:outline-none"
                         placeholder="10–12"
                       />
 
@@ -475,7 +475,7 @@ export function PlanBuilderPage(): JSX.Element {
                 <li
                   key={p.id}
                   className={`rounded-lg border px-3 py-2.5 ${
-                    p.id === plan.id ? 'border-lime-deep bg-[#FBFDF8]' : 'border-line-soft'
+                    p.id === plan.id ? 'border-lime/40 bg-lime/10' : 'border-line-soft'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -488,7 +488,7 @@ export function PlanBuilderPage(): JSX.Element {
                       </p>
                     </div>
                     {p.id === plan.id && (
-                      <span className="shrink-0 rounded-full bg-[#EFF6EC] px-1.5 py-[1px] text-[9.5px] text-[#4A7326]">
+                      <span className="shrink-0 rounded-full bg-lime/20 px-1.5 py-[1px] text-[9.5px] font-medium text-lime">
                         当前
                       </span>
                     )}
@@ -527,8 +527,8 @@ export function PlanBuilderPage(): JSX.Element {
       </div>
 
       {toast && (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2">
-          <div className="flex items-center gap-2 rounded-full bg-deep px-4 py-2 text-[12px] text-white shadow-lg">
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 lg:bottom-6">
+          <div className="flex items-center gap-2 rounded-full bg-deep px-4 py-2 text-[12px] font-semibold text-[#5CF2C4] shadow-lg">
             <Check size={12} strokeWidth={3} />
             {toast}
           </div>

@@ -1,281 +1,149 @@
 import type { Config } from 'tailwindcss';
 
-
-
 /**
-
- * Tailwind 主题：深墨绿 + 荧光青柠（v4）。
-
- *
-
- * 原则（对齐参考稿的气质）：
-
- * - 一套色两副面孔：深色只用在「主视觉块」——首页 Hero、训练视频框、完成度卡；
-
- *   其余全是纸白与白卡。深色块的面积被严格控制，所以整站仍然是干净的。
-
- * - 强调色只有一个：荧光青柠（#C9F26B）。它只出现在数字、状态点、进度条、
-
- *   选中态和深色块上的主按钮里，绝不铺满。
-
- * - 深色块靠「玻璃分层」而不是描边：bg-white/6 + border-white/10 + backdrop-blur。
-
- * - 圆角：卡片 20 / 面板 26 / 大块 32 / 胶囊 999。
-
+ * 《态界 · FormEdge》v2.1 Aero-Frosted Light Athletic 设计系统
+ * 灵感融合 Apple Health / 极简冰晶玻璃运动美学 + 健身房实操高对比优化：
+ * - 通透瓷白画布 (#F4F7FB) + 纯白冰晶玻璃卡片 (#FFFFFF) + 柔和天蓝弥散阴影
+ * - 标志性液态渐变：天青蓝 (#56B8FF) → 薄荷碧 (#3EE8BC)
+ * - 辅助数据光谱：钴蓝 (#4B8BF5) · 碧荷 (#10C997) · 活力珊瑚 (#F45D48) · 深海墨蓝标签 (#0F1C2E)
+ * - 3D 白色解剖视窗零割裂无缝融入瓷白界面；实时训练相机框保留深色光学取景器保驾护航
  */
-
 const config: Config = {
-
   content: ['./index.html', './src/**/*.{ts,tsx}'],
-
   theme: {
-
     extend: {
-
       colors: {
-
-        /** 页面底色与「纸」层级 */
-
+        obsidian: {
+          DEFAULT: '#F4F7FB',
+          900: '#EDF2F8',
+          800: '#FFFFFF',
+          700: '#F1F5FA',
+          600: '#E2E9F2',
+        },
         paper: {
-
-          DEFAULT: '#F1F3F1',
-
-          soft: '#F7F8F6',
-
+          DEFAULT: '#F4F7FB',
+          soft: '#EEF3F9',
           pure: '#FFFFFF',
-
         },
-
-        /** 文字：带一点墨绿的近黑，不用纯黑 */
-
         ink: {
-
-          900: '#0E1A1B',
-
-          800: '#16292B',
-
-          700: '#2C4345',
-
-          600: '#4A6365',
-
-          500: '#6C8283',
-
-          400: '#8FA2A2',
-
-          300: '#B6C3C1',
-
-          200: '#D8E0DC',
-
+          900: '#0F1C2E',
+          800: '#1E2D42',
+          700: '#33465E',
+          600: '#4C6078',
+          500: '#647992',
+          400: '#8195AD',
+          300: '#A5B5C9',
+          200: '#D4DFEC',
         },
-
-        /** 深色承载面：Hero / 视频框 / 数据卡 */
-
+        /** 保留深色光学胶囊 / 峰顶气泡标签 / 相机底框专用色 */
         deep: {
-
-          DEFAULT: '#0B1517',
-
-          800: '#0E1C1E',
-
-          700: '#122A2C',
-
-          600: '#173638',
-
-          500: '#1E4445',
-
-          400: '#2A5556',
-
+          DEFAULT: '#122134',
+          800: '#182A40',
+          700: '#213650',
+          600: '#2D4564',
+          500: '#3B587A',
+          400: '#4D6E94',
         },
-
-        /** 唯一的强调色：荧光青柠 */
-
+        /** 主题高能强调：碧荷薄荷（在白底上保持 AA+ 可读性，大按钮配冰晶天青薄荷渐变） */
         lime: {
-
-          DEFAULT: '#C9F26B',
-
-          deep: '#A9D93F',
-
-          soft: '#DCF7A0',
-
-          tint: '#F2FBD9',
-
+          DEFAULT: '#0EBA8F',
+          deep: '#0A9A76',
+          soft: '#44EBBF',
+          tint: 'rgba(16, 201, 151, 0.12)',
         },
-
-        /** 视频框边缘的青绿辉光 */
-
+        mint: {
+          DEFAULT: '#10C997',
+          bright: '#3EE8BC',
+          soft: '#A7F7E1',
+          tint: 'rgba(16, 201, 151, 0.12)',
+        },
+        azure: {
+          DEFAULT: '#4B8BF5',
+          sky: '#38BDF8',
+          soft: '#93C5FD',
+          tint: 'rgba(75, 139, 245, 0.12)',
+        },
+        cyanbio: {
+          DEFAULT: '#0EA5E9',
+          soft: '#38BDF8',
+          tint: 'rgba(14, 165, 233, 0.12)',
+        },
+        coral: {
+          DEFAULT: '#F45D48',
+          soft: '#FB7185',
+          tint: 'rgba(244, 93, 72, 0.12)',
+        },
         aqua: {
-
-          DEFAULT: '#5FE3D8',
-
-          deep: '#2FB9B0',
-
+          DEFAULT: '#38BDF8',
+          deep: '#0284C7',
         },
-
         line: {
-
-          DEFAULT: '#E1E6E2',
-
-          soft: '#ECF0EB',
-
+          DEFAULT: 'rgba(15, 28, 46, 0.075)',
+          soft: 'rgba(15, 28, 46, 0.048)',
         },
-
-        danger: '#C4574B',
-
-        warn: '#B8862F',
-
-        ok: '#4E9080',
-
+        danger: '#E5484D',
+        warn: '#D97706',
+        ok: '#0EBA8F',
       },
-
       fontFamily: {
-
         sans: [
-
           'Inter',
-
-          'system-ui',
-
           '-apple-system',
-
-          'BlinkMacSystemFont',
-
-          'Segoe UI',
-
           'PingFang SC',
-
+          'HarmonyOS Sans SC',
+          'MiSans',
           'Hiragino Sans GB',
-
           'Microsoft YaHei',
-
+          'system-ui',
           'sans-serif',
-
         ],
-
       },
-
       borderRadius: {
-
-        card: '20px',
-
+        card: '22px',
         panel: '26px',
-
-        block: '32px',
-
+        block: '30px',
       },
-
       boxShadow: {
-
-        /** 白卡：几乎只在边缘可见 */
-
-        soft: '0 1px 2px rgba(14,26,27,.04), 0 10px 28px -20px rgba(14,26,27,.16)',
-
-        /** 悬停抬升 */
-
-        lift: '0 26px 54px -30px rgba(14,26,27,.32), 0 2px 6px rgba(14,26,27,.04)',
-
-        /** 深色大块 */
-
-        block: '0 44px 96px -56px rgba(6,18,20,.85), 0 8px 24px -18px rgba(6,18,20,.5)',
-
-        /** 深色胶囊按钮 */
-
-        pill: '0 14px 30px -16px rgba(11,21,23,.55)',
-
-        /** 青柠按钮的柔光（克制） */
-
-        glow: '0 16px 40px -20px rgba(201,242,107,.55)',
-
-        /** 视频框的青绿内辉光 */
-
-        frame: '0 0 0 1px rgba(95,227,216,.22), 0 0 60px -18px rgba(95,227,216,.35), 0 30px 70px -40px rgba(6,18,20,.9)',
-
+        soft: '0 10px 28px -12px rgba(15, 35, 65, 0.09), 0 2px 6px -2px rgba(15, 35, 65, 0.04)',
+        lift: '0 20px 42px -16px rgba(15, 35, 65, 0.14), 0 4px 10px -4px rgba(15, 35, 65, 0.06)',
+        block: '0 24px 56px -24px rgba(15, 35, 65, 0.14), 0 4px 14px -4px rgba(15, 35, 65, 0.05)',
+        pill: '0 8px 22px -10px rgba(15, 35, 65, 0.12)',
+        glow: '0 12px 28px -8px rgba(56, 212, 198, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.72)',
+        mintring: '0 0 0 1px rgba(62, 232, 188, 0.38), 0 16px 36px -14px rgba(56, 212, 198, 0.30)',
+        frame: '0 0 0 1px rgba(56, 189, 248, 0.28), 0 22px 46px -18px rgba(15, 35, 65, 0.26)',
       },
-
       backgroundImage: {
-
-        /** Hero 场景：顶部光源 + 远处地平线 + 地面反光（不用照片，靠光位造氛围） */
-
         'hero-scene':
-
-          'radial-gradient(58% 46% at 74% 8%, rgba(226,246,247,.26) 0%, rgba(226,246,247,0) 62%), radial-gradient(70% 52% at 12% 0%, rgba(38,84,84,.75) 0%, rgba(38,84,84,0) 68%), radial-gradient(120% 60% at 50% 100%, rgba(95,227,216,.10) 0%, rgba(11,21,23,0) 62%), linear-gradient(172deg, #0E2022 0%, #102A2C 34%, #0F3033 58%, #0C1E20 82%, #0A1315 100%)',
-
-        /** 纸面：顶部一层极淡的暖光 */
-
-        'paper-fade': 'linear-gradient(180deg, #FFFFFF 0%, #F5F6F4 100%)',
-
-        /** 青柠按钮 */
-
-        lime: 'linear-gradient(180deg, #D6F88A 0%, #C9F26B 52%, #B9E856 100%)',
-
+          'radial-gradient(68% 60% at 88% 8%, rgba(62, 232, 188, 0.18) 0%, rgba(62, 232, 188, 0) 65%), radial-gradient(60% 54% at 10% 10%, rgba(75, 139, 245, 0.14) 0%, rgba(75, 139, 245, 0) 62%), linear-gradient(168deg, #FFFFFF 0%, #F7FAFD 60%, #F1F8FA 100%)',
+        'aero-cta':
+          'linear-gradient(96deg, #62B8FF 0%, #43DFD0 52%, #58F0C4 100%)',
+        'aqua-bar':
+          'linear-gradient(90deg, #4B8BF5 0%, #38BDF8 50%, #3EE8BC 100%)',
+        'paper-fade': 'linear-gradient(180deg, #FFFFFF 0%, #F6F9FC 100%)',
       },
-
       keyframes: {
-
         'slide-up': {
-
-          '0%': { opacity: '0', transform: 'translateY(8px)' },
-
+          '0%': { opacity: '0', transform: 'translateY(10px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
-
         },
-
         'fade-in': {
-
           '0%': { opacity: '0' },
-
           '100%': { opacity: '1' },
-
         },
-
-        float: {
-
-          '0%, 100%': { transform: 'translateY(0)' },
-
-          '50%': { transform: 'translateY(-7px)' },
-
+        'pulse-ring': {
+          '0%': { transform: 'scale(0.96)', opacity: '0.65' },
+          '70%': { transform: 'scale(1.14)', opacity: '0' },
+          '100%': { transform: 'scale(1.14)', opacity: '0' },
         },
-
-        breathe: {
-
-          '0%, 100%': { opacity: '1' },
-
-          '50%': { opacity: '.45' },
-
-        },
-
-        scan: {
-
-          '0%': { transform: 'translateY(-10%)', opacity: '0' },
-
-          '40%': { opacity: '.9' },
-
-          '100%': { transform: 'translateY(120%)', opacity: '0' },
-
-        },
-
       },
-
       animation: {
-
-        'slide-up': 'slide-up .3s cubic-bezier(.16,1,.3,1)',
-
-        'fade-in': 'fade-in .45s ease-out',
-
-        float: 'float 7s ease-in-out infinite',
-
-        breathe: 'breathe 2.2s ease-in-out infinite',
-
-        scan: 'scan 6s linear infinite',
-
+        'slide-up': 'slide-up .26s cubic-bezier(.16,1,.3,1)',
+        'fade-in': 'fade-in .26s ease-out',
+        'pulse-ring': 'pulse-ring 2.4s cubic-bezier(0.24, 0, 0.38, 1) infinite',
       },
-
     },
-
   },
-
   plugins: [],
-
 };
-
-
 
 export default config;

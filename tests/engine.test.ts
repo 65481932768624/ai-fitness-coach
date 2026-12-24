@@ -25,12 +25,14 @@ import type { CompressedRep } from '../src/engine/repAnalyzer';
 import { parseJudgeResult, JudgeScheduler, isVisionModelName } from '../src/engine/llmJudge';
 import {
   calcAngle3D,
+  calcBodyYawDeg3D,
   calcVerticalAngle3D,
   calcKneeValgusRatio,
   calcBilateralAngleDiff,
   extractUnitBoneVectors,
   detectCameraView,
 } from '../src/engine/pose3d';
+import { CAMERA_GUIDE_BY_EXERCISE, getCameraGuideMeta } from '../src/utils/cameraGuide';
 import { extractFrameFeature, resampleSequence, SEQ_LEN, FEAT_DIM } from '../src/engine/featureExtractor';
 import { DtwFormEvaluator } from '../src/engine/dtwEvaluator';
 import { REAL_5_DTW_TEMPLATES } from '../src/engine/templates/real5Templates';
@@ -38,7 +40,12 @@ import { RepQualityAnalyzer } from '../src/engine/repQualityAnalyzer';
 import { TinyTemporalClassifier, FormModelClassifier, type TemporalCnnJsonWeights } from '../src/engine/modelClassifier';
 import { KeyframeCapturer } from '../src/engine/keyframeCapturer';
 
-import { CalibrationEngine, applyCalibration } from '../src/engine/calibrationEngine';
+import { CalibrationEngine, applyCalibration, isCalibratable } from '../src/engine/calibrationEngine';
+import {
+  applyBodyAndRomAdaptation,
+  BodyProportionEstimator,
+  SupervisedRomCalibrator,
+} from '../src/engine/bodyAdaptation';
 import { categorize, summarize, sortByPriority, CATEGORY_META } from '../src/engine/errorTaxonomy';
 import type { CategorizedViolation } from '../src/engine/errorTaxonomy';
 import { decideCue, inferFatigue, inferPhase, CueTracker } from '../src/engine/cueSelector';
@@ -48,10 +55,80 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FeedbackManager } from '../src/engine/feedbackManager';
 import { AudioCuePlayer, resolveCueId } from '../src/engine/audioCuePlayer';
-import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise } from '../src/exercises/index';
-import { squatConfig } from '../src/exercises/squat';
-import { GENERATED_LIBRARY } from '../src/exercises/library.generated';
-import { LIBRARY2 } from '../src/exercises/library2.generated';
+import { EXERCISE_REGISTRY, EXERCISE_LIST, PRIORITY_EXERCISE_IDS, getExercise, isExerciseId, buildExercise, LIBRARY } from '../src/exercises/index';
+
+/** 隔离单元测试专用的合成深蹲夹具（用于固定测试状态机/规则/加权计分边界行为） */
+const squatConfig: ExerciseConfig = {
+  id: 'squat' as ExerciseConfig['id'],
+  name: '测试深蹲',
+  nameEn: 'Test Squat',
+  bodyPart: 'legs',
+  difficulty: 1,
+  supported: true,
+  icon: 'squat',
+  description: '合成单元测试夹具',
+  tips: ['侧面拍摄'],
+  mode: 'reps',
+  rules: [
+    {
+      id: 'knee-depth',
+      label: '下蹲深度',
+      triple: TRIPLES.LEFT_KNEE,
+      targetRange: [70, 100],
+      messageLow: '蹲得太低了，注意膝盖',
+      messageHigh: '再蹲深一点，大腿到水平',
+      severity: 'warn',
+      weight: 40,
+      activePhases: ['bottom'],
+    },
+    {
+      id: 'hip-hinge',
+      label: '髋部角度',
+      triple: TRIPLES.LEFT_HIP,
+      targetRange: [60, 110],
+      messageLow: '上半身前倾过多',
+      messageHigh: '髋部后坐不足',
+      severity: 'warn',
+      weight: 20,
+      activePhases: ['bottom'],
+    },
+    {
+      id: 'torso-angle',
+      label: '躯干姿态',
+      triple: PAIRS.LEFT_TORSO_AXIS,
+      metric: 'vAngle',
+      targetRange: [0, 45],
+      messageLow: '躯干保持自然前倾',
+      messageHigh: '躯干过度前倾',
+      severity: 'error',
+      weight: 20,
+      activePhases: ['bottom'],
+    },
+    {
+      id: 'knee-over-toe',
+      label: '膝盖轨迹',
+      triple: PAIRS.LEFT_KNEE_ALIGN,
+      metric: 'hDist',
+      targetRange: [0, 15],
+      messageLow: '膝盖轨迹正常',
+      messageHigh: '膝盖前移过多',
+      severity: 'error',
+      weight: 20,
+      activePhases: ['bottom'],
+    },
+  ],
+  repCounter: {
+    phases: [
+      { phase: 'standing', label: '站立', condition: { triple: TRIPLES.LEFT_KNEE, range: [155, 180] } },
+      { phase: 'descending', label: '下蹲中', condition: { triple: TRIPLES.LEFT_KNEE, range: [110, 155] } },
+      { phase: 'bottom', label: '底部', condition: { triple: TRIPLES.LEFT_KNEE, range: [0, 110] } },
+    ],
+    completePhase: 'standing',
+    requiredIntermediatePhase: 'bottom',
+    minRepIntervalMs: 800,
+  },
+  scoring: { baseScore: 100, errorPenalty: 12, warnPenalty: 6, minScore: 0 },
+};
 import { inferActivePhases } from '../src/utils/phaseInference';
 import { inferTempoConfig, TempoMonitor } from '../src/engine/tempoMonitor';
 import { ShapeMonitor, inferShapeConfig, pickDominantTriple } from '../src/engine/shapeMonitor';
@@ -743,14 +820,21 @@ test('浮点音量差异也能识别', () => {
 
 suite('T3 扩展性验证');
 
-test('注册表含精简后的 35 个目标动作（benchpress + 34 库动作，不含已删除俯卧撑）', () => {
+test('注册表严格对齐 D:\\健身视频 的 33 个实测精校动作（含新增 4 项、不含已删 6+2 项）', () => {
   const ids = Object.keys(EXERCISE_REGISTRY);
-  for (const core of ['benchpress', 'wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'db-curl']) {
-    assertEqual(ids.includes(core), true, `注册表应含 ${core}`);
+  for (const required of [
+    'benchpress', 'wide-pulldown', 'barbell-squat', 'db-lateral-raise', 'db-curl',
+    'bb-incline-press', 'bb-reverse-row', 'reverse-pec-deck', 'preacher-curl',
+  ]) {
+    assertEqual(ids.includes(required), true, `注册表应含 ${required}`);
   }
-  assertEqual(ids.includes('diamond-pushup'), false, '钻石俯卧撑应已删除');
-  assertEqual(ids.includes('close-pushup'), false, '窄距俯卧撑应已删除');
-  assertEqual(EXERCISE_LIST.length, 35, `动作列表应为 35 项，实际 ${EXERCISE_LIST.length}`);
+  for (const removed of [
+    'diamond-pushup', 'close-pushup', 'hammer-one-arm-row', 'db-reverse-row',
+    'goblet-squat', 'machine-lateral-raise', 'cable-front-raise', 'standing-overhead-db-triceps',
+  ]) {
+    assertEqual(ids.includes(removed), false, `已删除动作不应存在：${removed}`);
+  }
+  assertEqual(EXERCISE_LIST.length, 33, `动作列表应为 33 项，实际 ${EXERCISE_LIST.length}`);
 });
 
 test('库动作与手写动作不重复注册', () => {
@@ -761,10 +845,10 @@ test('库动作与手写动作不重复注册', () => {
 
 test('库动作都有教学资料（guidance）与规则', () => {
   const lib = EXERCISE_LIST.filter((e) => e.guidance);
-  assertEqual(lib.length, 35, `带 guidance 的动作应为 35，实际 ${lib.length}`);
-  for (const e of lib.slice(0, 8)) {
-    assertEqual(e.guidance.coachingCues.length > 0, true, `${e.name} 应有周期要领`);
-    assertEqual(e.guidance.setupCues.length > 0, true, `${e.name} 应有器材准备提示`);
+  assertEqual(lib.length, 33, `带 guidance 的动作应为 33，实际 ${lib.length}`);
+  for (const e of lib) {
+    assertEqual(e.guidance!.coachingCues.length > 0, true, `${e.name} 应有周期要领`);
+    assertEqual(e.guidance!.setupCues.length > 0, true, `${e.name} 应有器材准备提示`);
     assertEqual(e.rules.length > 0, true, `${e.name} 应有判定规则`);
     assertEqual(!!e.repCounter || e.mode === 'hold', true, `${e.name} 应有计数配置`);
   }
@@ -883,13 +967,9 @@ test('动作库覆盖精简后的核心部位', () => {
   }
 });
 
-test('新动作都有入场准备提示与周期要领', () => {
-  const v2 = EXERCISE_LIST.filter((e) => {
-    const v = e.guidance?.source.video ?? '';
-    return v.includes('20261119') || v.includes('20261126');
-  });
-  assert(v2.length === 21, `第二批动作应为 21，实际 ${v2.length}`);
-  for (const e of v2.slice(0, 10)) {
+test('全部 33 个实测精校动作都有入场准备提示与周期要领', () => {
+  assert(EXERCISE_LIST.length === 33, `全库动作应为 33，实际 ${EXERCISE_LIST.length}`);
+  for (const e of EXERCISE_LIST) {
     assert((e.guidance?.setupCues.length ?? 0) > 0, `${e.name} 应有器材/握距提示`);
     assert((e.guidance?.coachingCues.length ?? 0) >= 4, `${e.name} 应有周期要领`);
   }
@@ -1300,7 +1380,7 @@ test('vAngle / hDist 度量不参与阶段推断', () => {
 });
 
 test('全库不存在「互斥区间同时生效」的动作', () => {
-  const all = [...GENERATED_LIBRARY, ...LIBRARY2];
+  const all = [...LIBRARY];
   const broken: string[] = [];
   for (const entry of all) {
     const cfg = buildExercise(entry);
@@ -3844,6 +3924,720 @@ test('SwayMonitor.push：手机竖屏半身取景下真实前后摇晃与持续�
     }
   }
   assertEqual(falseHits, 0, `直立弯举轻微起伏与短暂深度毛刺不应误报，实际 ${falseHits} 次`);
+});
+
+test('SwayMonitor.push：坐姿动作（高位下拉/坐姿划船/推举）与斜45°单侧遮挡前后+左右摇晃均准确检出', () => {
+  const makeSeated = (tiltXDeg: number, tiltZDeg: number, rightHipVis = 1): { lms: Landmark[]; wlms: Landmark[] } => {
+    const lms = blankPose();
+    const dx = Math.tan((tiltXDeg * Math.PI) / 180) * 0.42;
+    lms[LM.LEFT_SHOULDER] = { x: 0.36 + dx, y: 0.36, z: 0, visibility: 1 };
+    lms[LM.RIGHT_SHOULDER] = { x: 0.64 + dx, y: 0.36, z: 0, visibility: 1 };
+    lms[LM.LEFT_HIP] = { x: 0.4, y: 0.78, z: 0, visibility: 1 };
+    lms[LM.RIGHT_HIP] = { x: 0.6, y: 0.78, z: 0, visibility: rightHipVis };
+    // 坐姿膝盖抬起（髋角约 95°）
+    lms[LM.LEFT_KNEE] = { x: 0.36, y: 0.8, z: -0.2, visibility: 0.9 };
+    lms[LM.RIGHT_KNEE] = { x: 0.64, y: 0.8, z: -0.2, visibility: 0.9 };
+
+    const wlms = makeWorldHuman();
+    const shZ = Math.tan((tiltZDeg * Math.PI) / 180) * 0.5;
+    wlms[LM.LEFT_SHOULDER] = { x: -0.18, y: -0.5, z: shZ, visibility: 1 };
+    wlms[LM.RIGHT_SHOULDER] = { x: 0.18, y: -0.5, z: shZ, visibility: 1 };
+    return { lms, wlms };
+  };
+
+  // 1) 高位下拉：坐姿前后大幅借力甩腰（±10°）必须检出为 front-back
+  const mPull = new SwayMonitor({ repeatCooldownMs: 2400 });
+  let t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    const { lms, wlms } = makeSeated(0, 0);
+    mPull.push(lms, { exerciseId: 'wide-pulldown', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+  }
+  let pullHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 45; i += 1) {
+    const deg = Math.sin((i * 2 * Math.PI) / 26) * 10;
+    const { lms, wlms } = makeSeated(0, deg);
+    const v = mPull.push(lms, { exerciseId: 'wide-pulldown', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+    if (v) pullHit = v;
+  }
+  assertEqual(pullHit !== null, true, '坐姿高位下拉前后甩腰应被检出');
+  assertEqual(pullHit!.direction, 'front-back', '应标记为 front-back 前后摇晃');
+
+  // 2) 坐姿器械推举：左右明显偏斜（11°）必须检出为 left-right
+  const mPress = new SwayMonitor({ repeatCooldownMs: 2400 });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    const { lms, wlms } = makeSeated(0, 0);
+    mPress.push(lms, { exerciseId: 'machine-shoulder-press', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+  }
+  let lrHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 12; i += 1) {
+    const { lms, wlms } = makeSeated(11, 0);
+    const v = mPress.push(lms, { exerciseId: 'machine-shoulder-press', worldLandmarks: wlms, timestampMs: (t += 33.3) });
+    if (v) lrHit = v;
+  }
+  assertEqual(lrHit !== null, true, '坐姿推举左右歪斜应被检出');
+  assertEqual(lrHit!.direction, 'left-right', '应标记为 left-right 左右摇晃');
+
+  // 3) 斜 45° / 侧面单侧髋遮挡（右髋 visibility=0.2）时，2D 躯干快速晃动仍应检出
+  const mSide = new SwayMonitor({ repeatCooldownMs: 2400 });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    const { lms } = makeSeated(0, 0, 0.2);
+    mSide.push(lms, { exerciseId: 'straight-arm-pushdown', timestampMs: (t += 33.3) });
+  }
+  let sideHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 30; i += 1) {
+    const deg = Math.sin((i * 2 * Math.PI) / 20) * 11;
+    const { lms } = makeSeated(deg, 0, 0.2);
+    const v = mSide.push(lms, { exerciseId: 'straight-arm-pushdown', timestampMs: (t += 33.3) });
+    if (v) sideHit = v;
+  }
+  assertEqual(sideHit !== null, true, '单侧遮挡下躯干明显晃动仍应检出');
+});
+
+test('OneEuroLandmarkSmoother（骨架绘制高响应参数）快速运动低延迟跟手', () => {
+  const fastSmoother = new OneEuroLandmarkSmoother({ minCutoff: 5.5, beta: 18.0, dCutoff: 2.0 });
+  const slowSmoother = new OneEuroLandmarkSmoother({ minCutoff: 1.2, beta: 0.02, dCutoff: 1.0 });
+  let t = 0;
+  const makePt = (x: number): Landmark[] => [{ x, y: 0.5, z: 0, visibility: 0.95 }];
+  for (let i = 0; i < 10; i += 1) {
+    t += 33.3;
+    fastSmoother.smooth(makePt(0.3), t);
+    slowSmoother.smooth(makePt(0.3), t);
+  }
+  // 模拟快速挥臂（每帧移动 0.04，持续 6 帧共位移 0.24）
+  let fastX = 0.3;
+  let slowX = 0.3;
+  let targetX = 0.3;
+  for (let i = 1; i <= 6; i += 1) {
+    t += 33.3;
+    targetX = 0.3 + i * 0.04;
+    fastX = fastSmoother.smooth(makePt(targetX), t)[0].x;
+    slowX = slowSmoother.smooth(makePt(targetX), t)[0].x;
+  }
+  const fastLag = Math.abs(targetX - fastX);
+  const slowLag = Math.abs(targetX - slowX);
+  assertEqual(fastLag < 0.025, true, `高响应绘制滤波滞后应 <0.025，实际 ${fastLag.toFixed(4)}`);
+  assertEqual(fastLag < slowLag * 0.25, true, `滞后应大幅低于旧参数（新=${fastLag.toFixed(4)}，旧=${slowLag.toFixed(4)}）`);
+});
+
+test('3D 机位偏航角识别（detectCameraView + calcBodyYawDeg3D）与 33 动作机位标准全覆盖', () => {
+  const makeWorldYaw = (yawDeg: number): Landmark[] => {
+    const rad = (yawDeg * Math.PI) / 180;
+    const w = makeWorldHuman();
+    const halfSh = 0.2;
+    const halfHp = 0.14;
+    w[LM.LEFT_SHOULDER] = { x: -halfSh * Math.cos(rad), y: -0.5, z: -halfSh * Math.sin(rad), visibility: 1 };
+    w[LM.RIGHT_SHOULDER] = { x: halfSh * Math.cos(rad), y: -0.5, z: halfSh * Math.sin(rad), visibility: 1 };
+    w[LM.LEFT_HIP] = { x: -halfHp * Math.cos(rad), y: 0, z: -halfHp * Math.sin(rad), visibility: 1 };
+    w[LM.RIGHT_HIP] = { x: halfHp * Math.cos(rad), y: 0, z: halfHp * Math.sin(rad), visibility: 1 };
+    return w;
+  };
+  const dummy2D = make2DNormalizedHuman();
+  assertEqual(detectCameraView(dummy2D, 16 / 9, makeWorldYaw(5)), 'front', '5° 偏航应识别为正面');
+  assertEqual(detectCameraView(dummy2D, 16 / 9, makeWorldYaw(45)), 'oblique', '45° 偏航应识别为斜45°');
+  assertEqual(detectCameraView(dummy2D, 16 / 9, makeWorldYaw(82)), 'side', '82° 偏航应识别为正侧面');
+  assertEqual(Math.abs((calcBodyYawDeg3D(makeWorldYaw(45)) ?? 0) - 45) <= 2, true, '3D 偏航角应≈45°');
+
+  // 33 个动作全部具备专属拍摄方向且匹配生物力学平面
+  for (const ex of EXERCISE_LIST) {
+    assertEqual(Boolean(CAMERA_GUIDE_BY_EXERCISE[ex.id]), true, `动作 ${ex.id} 缺少拍摄机位配置`);
+    assertEqual(Boolean(ex.camera?.primary), true, `动作 ${ex.id} 缺少 camera.primary`);
+  }
+  assertEqual(getExercise('ab-wheel').camera?.primary, 'side-left', '健腹轮必须为正侧面');
+  assertEqual(getExercise('floor-leg-raise').camera?.primary, 'side-left', '抬腿必须为正侧面');
+  assertEqual(getExercise('leg-extension').camera?.primary, 'side-left', '坐姿腿屈伸必须为正侧面');
+  assertEqual(getExercise('db-front-raise').camera?.primary, 'side-left', '哑铃前平举必须为正侧面');
+  assertEqual(getExercise('reverse-pec-deck').camera?.primary, 'side-45-back', '蝴蝶机反向飞鸟必须为斜后45°');
+  assertEqual(getExercise('db-lateral-raise').camera?.primary, 'front', '哑铃侧平举必须为正面');
+  assertEqual(getCameraGuideMeta('side-45').matchesView('front'), false, '斜45°不应把正前方误判为已匹配');
+  assertEqual(getCameraGuideMeta('side-45').matchesView('oblique'), true, '斜45°匹配 oblique');
+});
+
+test('个人体型比例（3D 骨长+BMI）与 5 秒有监督 ROM 标定：只调幅度类，安全红线绝不放宽', () => {
+  // 1) 哑铃弯举：偏壮体型（BMI=28）+ 5秒个人标定顶峰仅能弯到 58° → 有界适配 curl-top，安全规则不变
+  const curl = getExercise('db-curl');
+  const cal = new SupervisedRomCalibrator();
+  cal.start('db-curl', 0, 5000);
+  let profile = null;
+  for (let i = 0; i <= 155; i += 1) {
+    const t = i * 33.3;
+    const deg = i < 75 ? 162 - (i / 75) * 104 : 58 + ((i - 75) / 80) * 104; // 162° → 58° → 162°
+    const res = cal.push(deg, t);
+    if (res.done) profile = res.profile;
+  }
+  assertEqual(profile !== null, true, '5 秒完整弯举标定应产出个人 ROM 档案');
+  const curlAdapted = applyBodyAndRomAdaptation(
+    'db-curl',
+    curl.rules,
+    { femurToTorso: 0.8, armToTorso: 1.05, bmi: 28, samples: 20 },
+    profile,
+  );
+  const origCurlTop = curl.rules.find((r) => r.id === 'curl-top')!;
+  const newCurlTop = curlAdapted.rules.find((r) => r.id === 'curl-top')!;
+  assertEqual(newCurlTop.targetRange[1] > origCurlTop.targetRange[1], true, '粗壮体型弯举顶峰上界应适度放宽');
+  assertEqual(newCurlTop.targetRange[1] <= origCurlTop.targetRange[1] + 14, true, '放宽必须受安全上限钳位');
+  const origDrift = curl.rules.find((r) => r.id === 'elbow-drift')!;
+  const newDrift = curlAdapted.rules.find((r) => r.id === 'elbow-drift')!;
+  assertEqual(newDrift.targetRange[1], origDrift.targetRange[1], '安全类大臂固定规则绝不放宽');
+
+  // 2) 长股骨深蹲：3D 估算出 femur/torso = 0.94 → 放宽正常前倾容差，但膝内扣 knee-align 严格不变
+  const est = new BodyProportionEstimator();
+  for (let i = 0; i < 16; i += 1) {
+    const w = makeWorldHuman();
+    // 躯干 0.45m，大腿 0.43m → femur/torso = 0.955
+    w[LM.LEFT_SHOULDER] = { x: -0.18, y: -0.45, z: 0, visibility: 1 };
+    w[LM.RIGHT_SHOULDER] = { x: 0.18, y: -0.45, z: 0, visibility: 1 };
+    w[LM.LEFT_HIP] = { x: -0.12, y: 0, z: 0, visibility: 1 };
+    w[LM.RIGHT_HIP] = { x: 0.12, y: 0, z: 0, visibility: 1 };
+    w[LM.LEFT_KNEE] = { x: -0.12, y: 0.43, z: 0, visibility: 1 };
+    w[LM.RIGHT_KNEE] = { x: 0.12, y: 0.43, z: 0, visibility: 1 };
+    est.observe(w);
+  }
+  const props = est.getProportions(23);
+  const squat = getExercise('barbell-squat');
+  const squatAdapted = applyBodyAndRomAdaptation('barbell-squat', squat.rules, props, null);
+  const origLean = squat.rules.find((r) => r.id === 'torso-lean')!;
+  const newLean = squatAdapted.rules.find((r) => r.id === 'torso-lean')!;
+  const origValgus = squat.rules.find((r) => r.id === 'knee-align')!;
+  const newValgus = squatAdapted.rules.find((r) => r.id === 'knee-align')!;
+  assertEqual(newLean.targetRange[1] > origLean.targetRange[1], true, '长股骨深蹲应适度放宽正常前倾上界');
+  assertEqual(newValgus.targetRange[0], origValgus.targetRange[0], '膝内扣安全红线绝不放宽');
+
+  // 3) 站着不动标定（行程 <25°）必须安全拒收
+  const badCal = new SupervisedRomCalibrator();
+  badCal.start('db-curl', 0, 5000);
+  let badProfile: unknown = 'unset';
+  for (let i = 0; i <= 155; i += 1) {
+    const res = badCal.push(160, i * 33.3);
+    if (res.done) badProfile = res.profile;
+  }
+  assertEqual(badProfile, null, '静止不动误点标定不应生成无效档案');
+});
+
+test('深度审查 P0/P1 回归门禁：33 动作零单位错配、髋外展内收可计次、校准识别省略 metric、单帧毛刺不误报摇晃', () => {
+  // 1) 全部 33 动作零 kneeValgusRatio 小数单位错配 + angle 型 repCounter 完整覆盖 [0..180]
+  for (const ex of EXERCISE_LIST) {
+    for (const r of ex.rules) {
+      if (r.metric === 'kneeValgusRatio') {
+        assertEqual(r.targetRange[0] >= 50, true, `${ex.id}.${r.id} kneeValgusRatio 必须用百分比而非小数`);
+      }
+    }
+    if (ex.repCounter && ex.repCounter.phases.every((p) => (p.condition.metric ?? 'angle') === 'angle')) {
+      const minLo = Math.min(...ex.repCounter.phases.map((p) => p.condition.range[0]));
+      const maxHi = Math.max(...ex.repCounter.phases.map((p) => p.condition.range[1]));
+      assertEqual(minLo, 0, `${ex.id} repCounter 最低区间应覆盖到 0°`);
+      assertEqual(maxHi, 180, `${ex.id} repCounter 最高区间应覆盖到 180°`);
+    }
+  }
+
+  // 2) 坐姿髋外展/内收使用 kneeSpreadRatio 正常计次
+  const abd = getExercise('hip-abduction-machine');
+  const rcAbd = new RepCounter(abd.repCounter!, new ConfidenceGate());
+  const makeKneeSpread = (ratioPct: number): Landmark[] => {
+    const lms = blankPose();
+    lms[LM.LEFT_HIP] = { x: 0.45, y: 0.6, z: 0, visibility: 1 };
+    lms[LM.RIGHT_HIP] = { x: 0.55, y: 0.6, z: 0, visibility: 1 };
+    const halfGap = (0.1 * (ratioPct / 100)) / 2;
+    lms[LM.LEFT_KNEE] = { x: 0.5 - halfGap, y: 0.78, z: 0, visibility: 1 };
+    lms[LM.RIGHT_KNEE] = { x: 0.5 + halfGap, y: 0.78, z: 0, visibility: 1 };
+    return lms;
+  };
+  let t = 0;
+  for (const r of [80, 105, 135, 105, 80]) {
+    t += 350;
+    rcAbd.update(makeKneeSpread(r), t);
+  }
+  assertEqual(rcAbd.getCount(), 1, '坐姿髋外展张开→并拢应准确计数 1 次');
+
+  // 3) isCalibratable 正确识别省略 metric 的角度 ROM 规则，同时拦截姿态安全规则
+  const curl = getExercise('db-curl');
+  assertEqual(isCalibratable(curl.rules.find((r) => r.id === 'curl-top')!), true, '省略 metric 的 curl-top 应可校准');
+  assertEqual(isCalibratable(curl.rules.find((r) => r.id === 'torso-lean')!), false, 'torso-lean 安全规则不可校准');
+  const pec = getExercise('pec-deck');
+  assertEqual(isCalibratable(pec.rules.find((r) => r.id === 'torso-stable')!), false, 'torso-stable 不可校准');
+
+  // 4) SwayMonitor 静止状态下单帧 2.5° 关键点毛刺绝不误报摇晃
+  const sway = new SwayMonitor({ repeatCooldownMs: 2400 });
+  const makeTilt = (deg: number): Landmark[] => {
+    const lms = make2DNormalizedHuman();
+    const dx = Math.tan((deg * Math.PI) / 180) * 0.4;
+    lms[LM.LEFT_SHOULDER].x += dx;
+    lms[LM.RIGHT_SHOULDER].x += dx;
+    return lms;
+  };
+  let glitchHits = 0;
+  t = 0;
+  for (let i = 0; i < 65; i += 1) {
+    const v = sway.push(makeTilt(i === 35 ? 2.5 : 0), { exerciseId: 'db-lateral-raise', timestampMs: (t += 33.3) });
+    if (v) glitchHits += 1;
+  }
+  assertEqual(glitchHits, 0, `静止单帧 2.5° 毛刺不应误报摇晃，实际 ${glitchHits} 次`);
+});
+
+test('强化上升/下落判定：侧平举含 ±3° 抖动慢放 + 中途停顿 0 误报，半程折返下落不误喊，弯举/深蹲/前平举双向隔离', () => {
+  setVideoAspectRatio(1);
+  const gate = new ConfidenceGate();
+
+  // 1) 哑铃侧平举：上举到 92° 后，带 +2.5°~+3.5° 抖动慢速下落并在 58° 中途停顿 500ms
+  const lat = getExercise('db-lateral-raise');
+  const latRc = new RepCounter(lat.repCounter!, gate, 'left');
+  const latRe = new RuleEngine(lat, gate, 'left');
+  let t = 0;
+
+  // 上举阶段
+  const liftAngles = [15, 25, 38, 52, 66, 78, 86, 92];
+  let sawLiftLabel = false;
+  for (const a of liftAngles) {
+    const st = latRc.update(lateralPose(a), (t += 60));
+    if (st.phase === 'moving' && st.phaseLabel === '抬起中') sawLiftLabel = true;
+    latRe.evaluate(lateralPose(a), st.phase, t, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: latRc.hasVisitedTarget(),
+    });
+  }
+  assertEqual(sawLiftLabel, true, '侧平举上举过渡阶段应显示「抬起中」');
+
+  // 慢速带抖动下落（含 +2.5°/+3.5° 毛刺及 58° 停顿 500ms）
+  const noisyDescent = [
+    88, 82, 76, 79, 73, 69, 72, 65, 61, 58,
+    58, 58, 59, 58, 58, 58, 58, 58, 58, 58, // 停顿 ~600ms
+    55, 58, 50, 44, 47, 38, 30, 20,
+  ];
+  let sawLowerLabel = false;
+  const descentBad: number[] = [];
+  for (const a of noisyDescent) {
+    const st = latRc.update(lateralPose(a), (t += 60));
+    if (st.phase === 'moving' && st.phaseLabel === '控制下落') sawLowerLabel = true;
+    const v = latRe.evaluate(lateralPose(a), st.phase, t, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: latRc.hasVisitedTarget(),
+    });
+    if (v.some((x) => x.ruleId === 'arm-height')) {
+      descentBad.push(a);
+    }
+  }
+  assertEqual(sawLowerLabel, true, '侧平举下落过渡阶段应动态显示「控制下落」');
+  assertEqual(latRc.getCount(), 1, '完整侧平举应准确计 1 次');
+  assertEqual(descentBad.length, 0, `侧平举带抖动慢放+停顿绝不应误报没抬高，误报角度：${descentBad.join(',')}`);
+
+  // 1b) 即使不传 repContext，单靠 RuleEngine 自身非对称 5° 迟滞，带 +3° 单帧抖动的慢放也绝不翻回 up
+  const latReStandalone = new RuleEngine(lat, gate, 'left');
+  let t2 = 0;
+  for (const a of [15, 30, 50, 70, 90]) {
+    latReStandalone.evaluate(lateralPose(a), 'moving', (t2 += 50));
+  }
+  const standaloneBad: number[] = [];
+  for (const a of [84, 78, 81, 74, 70, 73, 65, 61, 64, 55, 48, 40]) {
+    const v = latReStandalone.evaluate(lateralPose(a), 'moving', (t2 += 80));
+    if (v.some((x) => x.ruleId === 'arm-height')) standaloneBad.push(a);
+  }
+  assertEqual(latReStandalone.getDirection('arm-height'), 'down', '带 +3° 抖动下落时方向必须稳定为 down');
+  assertEqual(standaloneBad.length, 0, `RuleEngine 独立抗抖动下落应 0 误报，实际 ${standaloneBad.join(',')}`);
+
+  // 2) 半程折返下落（只抬到 62° 就下落）：下落途中绝不触发实时 RuleEngine「没抬到与肩平行」
+  const halfRc = new RepCounter(lat.repCounter!, gate, 'left');
+  const halfRe = new RuleEngine(lat, gate, 'left');
+  let t3 = 0;
+  for (const a of [15, 28, 42, 54, 62, 62]) {
+    const st = halfRc.update(lateralPose(a), (t3 += 60));
+    halfRe.evaluate(lateralPose(a), st.phase, t3, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: halfRc.hasVisitedTarget(),
+    });
+  }
+  const halfDescentBad: number[] = [];
+  for (const a of [59, 55, 57, 50, 44, 38, 30, 20]) {
+    const st = halfRc.update(lateralPose(a), (t3 += 80));
+    const v = halfRe.evaluate(lateralPose(a), st.phase, t3, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: halfRc.hasVisitedTarget(),
+    });
+    if (v.some((x) => x.ruleId === 'arm-height')) halfDescentBad.push(a);
+  }
+  assertEqual(halfDescentBad.length, 0, `半程折返下落途中不应误喊抬高，误报角度：${halfDescentBad.join(',')}`);
+
+  // 3) 哑铃弯举：弯举上行（带 +2.5° 抖动）不误报下放不够；控制下放（带 -2.5° 抖动）不误报没弯到位且显示「控制下放」
+  const curl = getExercise('db-curl');
+  const curlRc = new RepCounter(curl.repCounter!, gate, 'left');
+  const curlRe = new RuleEngine(curl, gate, 'left');
+  let t4 = 0;
+  let curlUpBad = 0;
+  for (const d of [165, 150, 135, 137.5, 120, 108, 110.5, 92, 75, 55]) {
+    const st = curlRc.update(curlPose(d), (t4 += 80));
+    const v = curlRe.evaluate(curlPose(d), st.phase, t4, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: curlRc.hasVisitedTarget(),
+    });
+    if (v.some((x) => x.ruleId === 'curl-bottom')) curlUpBad += 1;
+  }
+  assertEqual(curlUpBad, 0, '弯举上行途中绝不应误报「下放不够」');
+
+  let curlDownBad = 0;
+  let sawCurlLowerLabel = false;
+  for (const d of [60, 75, 88, 85.5, 102, 115, 112.5, 122, 122, 122, 122, 122, 138, 155]) {
+    const st = curlRc.update(curlPose(d), (t4 += 90));
+    if (st.phase === 'moving' && st.phaseLabel === '控制下放') sawCurlLowerLabel = true;
+    const v = curlRe.evaluate(curlPose(d), st.phase, t4, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: curlRc.hasVisitedTarget(),
+    });
+    if (v.some((x) => x.ruleId === 'curl-top')) curlDownBad += 1;
+  }
+  assertEqual(sawCurlLowerLabel, true, '弯举回程过渡阶段应显示「控制下放」');
+  assertEqual(curlDownBad, 0, '弯举下放途中（即使含 -2.5° 抖动与停顿）绝不应误报「没弯到位」');
+
+  // 4) 杠铃深蹲：蹲到 80° 后带 -2.5° 抖动起身，显示「蹬地起身」且 0 误报「没蹲到位」
+  const sq = getExercise('barbell-squat');
+  const sqRc = new RepCounter(sq.repCounter!, gate, 'left');
+  const sqRe = new RuleEngine(sq, gate, 'left');
+  let t5 = 0;
+  for (const k of [170, 155, 138, 118, 98, 82]) {
+    const st = sqRc.update(kneeLandmarksForAngle(k), (t5 += 80));
+    sqRe.evaluate(kneeLandmarksForAngle(k), st.phase, t5, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: sqRc.hasVisitedTarget(),
+    });
+  }
+  let sqStandBad = 0;
+  let sawStandLabel = false;
+  for (const k of [90, 108, 118, 115.5, 128, 128, 128, 128, 128, 142, 160]) {
+    const st = sqRc.update(kneeLandmarksForAngle(k), (t5 += 90));
+    if (st.phase === 'moving' && st.phaseLabel === '蹬地起身') sawStandLabel = true;
+    const v = sqRe.evaluate(kneeLandmarksForAngle(k), st.phase, t5, undefined, {
+      trip: st.trip ?? 'idle',
+      visitedTarget: sqRc.hasVisitedTarget(),
+    });
+    if (v.some((x) => x.ruleId === 'knee-depth')) sqStandBad += 1;
+  }
+  assertEqual(sawStandLabel, true, '深蹲起身过渡阶段应显示「蹬地起身」');
+  assertEqual(sqStandBad, 0, '深蹲起身途中绝不应误报「没蹲到位」');
+
+  // 5) RepQualityAnalyzer 尊重个人 ROM 标定规则阈值（肩活动度受限标定到 [68, 98] 时抬到 70° 不判半程）
+  const rqa = new RepQualityAnalyzer();
+  const adaptedLatRules = lat.rules.map((r) =>
+    r.id === 'arm-height' ? { ...r, targetRange: [68, 98] as [number, number] } : r,
+  );
+  let rqaRes = null;
+  let t6 = 0;
+  for (const a of [15, 30, 48, 62, 70, 70, 58, 42, 30, 18]) {
+    const out = rqa.push('db-lateral-raise', lateralPose(a), (t6 += 100), adaptedLatRules);
+    if (out) rqaRes = out;
+  }
+  assertEqual(rqaRes !== null, true, '周期应结束并返回评估');
+  assertEqual(rqaRes?.isHalfRep, false, '按个人 ROM 标定到 68° 后，抬到 70° 不应误判为半程');
+});
+
+test('SwayMonitor（手机竖屏 APK 侧平举专项）：髋部出画、全身左右平移重心晃、慢速自然左右摇晃均精准检出，正常稳站与走近缩放 0 误报', () => {
+  // 模拟手机竖屏 480×640（ar = 0.75）
+  setVideoAspectRatio(480 / 640);
+  const makePortraitLat = (opts: {
+    shiftX?: number;
+    hipShiftX?: number;
+    rollDeg?: number;
+    hipsVisible?: boolean;
+    scale?: number;
+  }): Landmark[] => {
+    const lms = blankPose();
+    const scale = opts.scale ?? 1;
+    const halfSh = 0.17 * scale; // 竖屏肩宽约占画面 34%
+    const cx = 0.5 + (opts.shiftX ?? 0);
+    const hipCx = 0.5 + (opts.hipShiftX ?? 0);
+    const ar = 480 / 640;
+    const rollRad = ((opts.rollDeg ?? 0) * Math.PI) / 180;
+    const dyRoll = Math.tan(rollRad) * (halfSh * ar);
+    lms[LM.LEFT_SHOULDER] = { x: cx - halfSh, y: 0.36 - dyRoll, z: 0, visibility: 0.98 };
+    lms[LM.RIGHT_SHOULDER] = { x: cx + halfSh, y: 0.36 + dyRoll, z: 0, visibility: 0.98 };
+    const hipVis = opts.hipsVisible === false ? 0.15 : 0.92;
+    lms[LM.LEFT_HIP] = { x: hipCx - 0.11 * scale, y: 0.92, z: 0, visibility: hipVis };
+    lms[LM.RIGHT_HIP] = { x: hipCx + 0.11 * scale, y: 0.92, z: 0, visibility: hipVis };
+    return lms;
+  };
+
+  // 1) 手机竖屏「上半身入镜」髋部出画（visibility=0.15）：左右平移摇晃必须检出 left-right
+  const mNoHipShift = new SwayMonitor({ repeatCooldownMs: 2400, useGlobalAspectRatio: true });
+  let t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    mNoHipShift.push(makePortraitLat({ hipsVisible: false }), { exerciseId: 'db-lateral-raise', timestampMs: (t += 33.3) });
+  }
+  let noHipShiftHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 45; i += 1) {
+    const sx = Math.sin((i * 2 * Math.PI) / 36) * 0.085;
+    const v = mNoHipShift.push(makePortraitLat({ shiftX: sx, hipsVisible: false }), {
+      exerciseId: 'db-lateral-raise',
+      timestampMs: (t += 33.3),
+    });
+    if (v && !noHipShiftHit) noHipShiftHit = v;
+  }
+  assertEqual(noHipShiftHit !== null, true, '竖屏半身髋部出画时，左右平移摇晃必须检出');
+  assertEqual(noHipShiftHit!.direction, 'left-right', '应标记为 left-right 左右摇晃');
+
+  // 2) 髋部出画时，上身左右歪肩倾斜（10°）必须检出 left-right
+  const mNoHipRoll = new SwayMonitor({ repeatCooldownMs: 2400, useGlobalAspectRatio: true });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    mNoHipRoll.push(makePortraitLat({ hipsVisible: false }), { exerciseId: 'db-lateral-raise', timestampMs: (t += 33.3) });
+  }
+  let noHipRollHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 20; i += 1) {
+    const v = mNoHipRoll.push(makePortraitLat({ rollDeg: 10, hipsVisible: false }), {
+      exerciseId: 'db-lateral-raise',
+      timestampMs: (t += 33.3),
+    });
+    if (v && !noHipRollHit) noHipRollHit = v;
+  }
+  assertEqual(noHipRollHit !== null, true, '竖屏髋部出画时，上身左右倾斜 10° 必须检出');
+  assertEqual(noHipRollHit!.direction, 'left-right', '应标记为 left-right');
+
+  // 3) 髋部可见，但整个人连带胯部一起左右重心摆动（shX - hipX = 0）仍必须检出 left-right
+  const mWholeShift = new SwayMonitor({ repeatCooldownMs: 2400, useGlobalAspectRatio: true });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    mWholeShift.push(makePortraitLat({ hipsVisible: true }), { exerciseId: 'db-lateral-raise', timestampMs: (t += 33.3) });
+  }
+  let wholeShiftHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 45; i += 1) {
+    const sx = Math.sin((i * 2 * Math.PI) / 38) * 0.085;
+    const v = mWholeShift.push(makePortraitLat({ shiftX: sx, hipShiftX: sx, hipsVisible: true }), {
+      exerciseId: 'db-lateral-raise',
+      timestampMs: (t += 33.3),
+    });
+    if (v && !wholeShiftHit) wholeShiftHit = v;
+  }
+  assertEqual(wholeShiftHit !== null, true, '肩髋同步左右重心摆动（腰不弯）仍必须检出');
+  assertEqual(wholeShiftHit!.direction, 'left-right', '应标记为 left-right');
+
+  // 4) 慢速自然节奏左右摇晃（±6.5°，约 0.75Hz，角速度仅 ~0.6°/帧）在竖屏下必须检出
+  const mSlowSway = new SwayMonitor({ repeatCooldownMs: 2400, useGlobalAspectRatio: true });
+  t = 0;
+  for (let i = 0; i < 32; i += 1) {
+    mSlowSway.push(makePortraitLat({ hipsVisible: true }), { exerciseId: 'db-lateral-raise', timestampMs: (t += 33.3) });
+  }
+  let slowSwayHit: ReturnType<SwayMonitor['push']> = null;
+  for (let i = 0; i < 55; i += 1) {
+    const tiltDeg = Math.sin((i * 2 * Math.PI) / 40) * 6.5;
+    // 反算竖屏 ar=0.75 下的 shiftX：atan2(shiftX * 0.75, 0.56) = tiltDeg
+    const sx = (Math.tan((tiltDeg * Math.PI) / 180) * 0.56) / (480 / 640);
+    const v = mSlowSway.push(makePortraitLat({ shiftX: sx, hipsVisible: true }), {
+      exerciseId: 'db-lateral-raise',
+      timestampMs: (t += 33.3),
+    });
+    if (v && !slowSwayHit) slowSwayHit = v;
+  }
+  assertEqual(slowSwayHit !== null, true, '竖屏侧平举慢速自然左右摇晃（±6.5°）必须检出');
+  assertEqual(slowSwayHit!.direction, 'left-right', '应标记为 left-right');
+
+  // 5) 正常稳站微动 + 走近镜头缩放 0 误报
+  const mClean = new SwayMonitor({ repeatCooldownMs: 2400, useGlobalAspectRatio: true });
+  t = 0;
+  let cleanHits = 0;
+  for (let i = 0; i < 90; i += 1) {
+    const sx = Math.sin((i * 2 * Math.PI) / 50) * 0.008;
+    const scale = i >= 40 ? 1 + Math.min(0.28, (i - 40) * 0.012) : 1;
+    if (
+      mClean.push(makePortraitLat({ shiftX: sx, rollDeg: Math.sin(i * 0.15) * 1.5, scale, hipsVisible: true }), {
+        exerciseId: 'db-lateral-raise',
+        timestampMs: (t += 33.3),
+      })
+    ) {
+      cleanHits += 1;
+    }
+  }
+  assertEqual(cleanHits, 0, `竖屏稳站微动与走近镜头应 0 误报，实际 ${cleanHits} 次`);
+
+  // 恢复默认宽高比
+  setVideoAspectRatio(16 / 9);
+});
+
+test('v2.5.0 全面防误报与精准计次回归：抗毛刺幽灵计次、交替/单臂弯举、透视缩短、顶峰停顿、DTW与校准防护', () => {
+  setVideoAspectRatio(1);
+  const gate = new ConfidenceGate();
+  const curl = getExercise('db-curl')!;
+  const squat = getExercise('barbell-squat')!;
+  const bench = getExercise('benchpress')!;
+  const frontRaise = getExercise('db-front-raise')!;
+
+  const makeDualCurl = (lDeg: number, rDeg: number): Landmark[] => {
+    const pts = make2DNormalizedHuman(0.24);
+    const place = (shI: number, elI: number, wrI: number, deg: number, sign: number) => {
+      const sh = pts[shI];
+      const el = { x: sh.x, y: sh.y + 0.16, z: 0, visibility: 1 };
+      pts[elI] = el;
+      const up = Math.atan2(sh.y - el.y, sh.x - el.x);
+      const ang = up + sign * ((deg * Math.PI) / 180);
+      pts[wrI] = { x: el.x + Math.cos(ang) * 0.16, y: el.y + Math.sin(ang) * 0.16, z: 0, visibility: 1 };
+    };
+    place(LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST, lDeg, -1);
+    place(LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST, rDeg, 1);
+    return pts;
+  };
+
+  // 1) RepCounter debounce 模式：1 帧 66ms 毛刺绝不产生幽灵计次
+  const rcGhost = new RepCounter(curl.repCounter!, gate, 'auto', { exerciseId: 'db-curl', debounce: true });
+  let t = 0;
+  for (let i = 0; i < 6; i += 1) rcGhost.update(makeDualCurl(165, 165), (t += 33));
+  rcGhost.update(makeDualCurl(40, 165), (t += 33)); // 单帧毛刺
+  for (let i = 0; i < 6; i += 1) rcGhost.update(makeDualCurl(165, 165), (t += 33));
+  assertEqual(rcGhost.getCount(), 0, '单帧毛刺不应产生幽灵计次');
+
+  // 2) RepCounter：左手微屈停在 120° 休息，右手完整弯举应准确计 1 次
+  const rcRest = new RepCounter(curl.repCounter!, gate, 'auto', { exerciseId: 'db-curl', debounce: true });
+  t = 0;
+  const rightCurve = [
+    165, 165, 165, 150, 130, 110, 90, 70, 55, 50, 50, 55, 70, 90, 115, 135, 155, 165, 165, 165,
+  ];
+  for (const r of rightCurve) rcRest.update(makeDualCurl(120, r), (t += 60));
+  assertEqual(rcRest.getCount(), 1, '左手停在 120° 时右手完整弯举应准确计 1 次');
+
+  // 3) RepCounter：重叠交替弯举应计 2 次；同步双侧弯举仅计 1 次
+  const rcAlt = new RepCounter(curl.repCounter!, gate, 'auto', { exerciseId: 'db-curl', debounce: true });
+  t = 0;
+  const altPairs: Array<[number, number]> = [
+    [165, 165], [165, 165], [165, 165],
+    [130, 165], [90, 165], [55, 160], [50, 145], [55, 120],
+    [85, 90], [120, 60], [150, 50], [165, 50], [165, 55],
+    [165, 85], [165, 120], [165, 150], [165, 165], [165, 165], [165, 165],
+  ];
+  for (const [l, r] of altPairs) rcAlt.update(makeDualCurl(l, r), (t += 90));
+  assertEqual(rcAlt.getCount(), 2, '重叠交替弯举 2 次应准确计 2 次');
+
+  const rcBi = new RepCounter(curl.repCounter!, gate, 'auto', { exerciseId: 'db-curl', debounce: true });
+  t = 0;
+  for (const a of rightCurve) rcBi.update(makeDualCurl(a, Math.min(180, a + 4)), (t += 60));
+  assertEqual(rcBi.getCount(), 1, '同步双侧弯举应合并计 1 次而非 2 次');
+
+  // 4) RepCounter.syncAdaptedRom：放宽 curl-top 到 112° 后，弯到 88° 也能正常计次
+  const rcRom = new RepCounter(curl.repCounter!, gate, 'left');
+  rcRom.syncAdaptedRom([28, 100], [28, 112]);
+  t = 0;
+  for (const a of [165, 110, 88, 110, 165]) rcRom.update(curlPose(a), (t += 200));
+  assertEqual(rcRom.getCount(), 1, '同步个人 ROM 放宽后，弯到 88° 应正常计次');
+
+  // 5) RuleEngine：左手停在 120° 微屈、右手弯到 45° 时 0 误报 curl-top 与 curl-symmetry
+  const reCurl = new RuleEngine(curl, gate, 'auto', { minViolationHoldMs: 260, minBilateralDiffDeg: 24, filterSpikes: true });
+  t = 0;
+  let badLeftRest = 0;
+  for (let i = 0; i < 20; i += 1) {
+    const lDeg = i < 2 ? 126 : 120;
+    const rDeg = Math.max(45, 120 - i * 10);
+    const vs = reCurl.evaluate(makeDualCurl(lDeg, rDeg), rDeg <= 80 ? 'bottom' : 'moving', (t += 80));
+    if (vs.some((v) => v.ruleId === 'curl-top' || v.ruleId === 'curl-symmetry')) badLeftRest += 1;
+  }
+  assertEqual(badLeftRest, 0, '左手停在 120° 而右手在 45° 顶峰时不应误报没弯到位或不对称');
+
+  // 6) RuleEngine：斜 45° 下屏蔽 bilateralDiff；前平举严重透视缩短（f/u=0.25）屏蔽 elbow-fixed；正面深蹲屏蔽 hip-depth
+  const reSq = new RuleEngine(squat, gate, 'auto');
+  const obliqueW = makeWorldHuman();
+  obliqueW[LM.LEFT_SHOULDER] = { x: -0.13, y: -0.5, z: -0.13, visibility: 1 };
+  obliqueW[LM.RIGHT_SHOULDER] = { x: 0.13, y: -0.5, z: 0.13, visibility: 1 };
+  obliqueW[LM.LEFT_HIP] = { x: -0.09, y: 0, z: -0.09, visibility: 1 };
+  obliqueW[LM.RIGHT_HIP] = { x: 0.09, y: 0, z: 0.09, visibility: 1 };
+  obliqueW[LM.LEFT_KNEE] = { x: -0.1, y: 0.35, z: -0.3, visibility: 1 };
+  const oblique2D = make2DNormalizedHuman(0.15);
+  const vObl = reSq.evaluate(oblique2D, 'bottom', 100, obliqueW);
+  assertEqual(vObl.some((v) => v.ruleId === 'knee-symmetry'), false, '斜 45° 应屏蔽 bilateralDiff 避免远侧误差误报');
+  const vFrontSq = reSq.evaluate(make2DNormalizedHuman(0.24), 'bottom', 150);
+  assertEqual(vFrontSq.some((v) => v.ruleId === 'hip-depth'), false, '正面深蹲应屏蔽 2D hip-depth');
+
+  const reFr = new RuleEngine(frontRaise, gate, 'left');
+  const shortArm = make2DNormalizedHuman(0.24);
+  shortArm[LM.LEFT_ELBOW] = { x: 0.38, y: 0.48, z: 0, visibility: 1 }; // uLen=0.18
+  shortArm[LM.LEFT_WRIST] = { x: 0.42, y: 0.48, z: 0, visibility: 1 }; // fLen=0.04 (ratio=0.22, 90° fake)
+  assertEqual(reFr.evaluate(shortArm, 'top', 100).some((v) => v.ruleId === 'elbow-fixed'), false, '前臂严重透视缩短时不应误报 elbow-fixed');
+
+  // 7) RuleEngine：minViolationHoldMs 拦截单帧 33ms 违规，持续 ≥260ms 正常报出
+  const reHold = new RuleEngine(curl, gate, 'left', { minViolationHoldMs: 260, filterSpikes: false });
+  const driftPose = makeDualCurl(70, 70);
+  driftPose[LM.LEFT_ELBOW] = { x: 0.2, y: 0.38, z: 0, visibility: 1 }; // 大臂严重歪斜 >36°
+  assertEqual(reHold.evaluate(driftPose, 'bottom', 0).some((v) => v.ruleId === 'elbow-drift'), false, '单帧毛刺不应触发 elbow-drift');
+  assertEqual(reHold.evaluate(driftPose, 'bottom', 100).some((v) => v.ruleId === 'elbow-drift'), false, '100ms 未达驻留门槛');
+  assertEqual(reHold.evaluate(driftPose, 'bottom', 300).some((v) => v.ruleId === 'elbow-drift'), true, '持续 300ms 应触发 elbow-drift');
+
+  // 8) ShapeMonitor：实训模式（allowRangeVerdict: false）顶峰停顿 1s 不误报 half-range/stuck
+  const sm = new ShapeMonitor(inferShapeConfig());
+  let shapeHits = 0;
+  for (const a of standardCurve(30, 40, 130)) {
+    if (sm.push(a, { allowRangeVerdict: false })) shapeHits += 1;
+  }
+  for (let i = 0; i < 35; i += 1) {
+    if (sm.push(40, { allowRangeVerdict: false })) shapeHits += 1;
+  }
+  assertEqual(shapeHits, 0, '顶峰停顿 1s 不应触发 half-range 或 stuck 误报');
+
+  // 9) AudioCuePlayer：DTW 泛化文案「弯举全程幅度」不再误配 curl-low.wav
+  assertEqual(resolveCueId('弯举全程幅度或双侧同步度偏离标准') === 'curl-low', false, 'DTW 泛化文案不得误配 curl-low');
+
+  // 10) CalibrationEngine：maxTightenRatio=1.0 绝不收紧 curl-top；shoulder-angle 不可校准；档案带版本号 ≥2
+  const cal = new CalibrationEngine({ minSamples: 10 });
+  for (let i = 0; i < 20; i += 1) cal.observe('curl-top', 40 + i);
+  const prof = cal.finish('db-curl', 'left');
+  assertEqual((prof.version ?? 0) >= 2, true, '校准档案应带 schema 版本号 ≥2');
+  const outCurl = applyCalibration(curl.rules, prof, { maxTightenRatio: 1.0 });
+  assertEqual(outCurl.find((r) => r.id === 'curl-top')!.targetRange[1], 100, '实训模式绝不把 curl-top 上界从 100 收紧');
+  assertEqual(isCalibratable(bench.rules.find((r) => r.id === 'shoulder-angle')!), false, '卧推 shoulder-angle 安全角不可校准');
+
+  // 11) RepQualityAnalyzer：单帧髋点倒立（179°）绝不误报躯干前倾/后仰
+  const rqa = new RepQualityAnalyzer();
+  const pullSeq = [165, 145, 120, 95, 78, 75, 95, 125, 150, 168];
+  let pullRes = null;
+  for (let i = 0; i < pullSeq.length; i += 1) {
+    const pts = makeDualCurl(pullSeq[i], pullSeq[i]);
+    if (i === 4) {
+      // 单帧倒立毛刺：髋点跳到肩上方
+      pts[LM.LEFT_HIP].y = pts[LM.LEFT_SHOULDER].y - 0.1;
+      pts[LM.RIGHT_HIP].y = pts[LM.RIGHT_SHOULDER].y - 0.1;
+    }
+    const r = rqa.push('wide-pulldown', pts, i * 100);
+    if (r) pullRes = r;
+  }
+  assertEqual(pullRes?.issues.some((x) => x.ruleId === 'torso-lean') ?? false, false, '单帧倒立毛刺不应误报 179° 后仰');
+
+  // 12) OneEuroLandmarkSmoother：低可见度（0.2）跌落瞬移不被平滑抬回 ≥0.5
+  const oe = new OneEuroLandmarkSmoother({ minCutoff: 1.8, beta: 3.0, dCutoff: 1.2 });
+  oe.smooth([{ x: 0.5, y: 0.5, z: 0, visibility: 0.95 }], 0, { is3D: false });
+  const jumped = oe.smooth([{ x: 0.5, y: 0.1, z: 0, visibility: 0.2 }], 33, { is3D: false });
+  assertEqual(jumped[0].visibility < 0.5, true, `低可见度瞬移不得被抬成 ≥0.5，实际 ${jumped[0].visibility}`);
+
+  // 13) SwayMonitor：髋点在肩上方（坐姿倒立异常帧）0 误报
+  const swInv = new SwayMonitor({ repeatCooldownMs: 2400 });
+  let invHits = 0;
+  for (let i = 0; i < 45; i += 1) {
+    const pts = make2DNormalizedHuman(0.24);
+    pts[LM.LEFT_HIP].y = 0.25; // 高于肩 y=0.30
+    pts[LM.RIGHT_HIP].y = 0.25;
+    pts[LM.LEFT_HIP].x += (i % 2 === 0 ? 0.03 : -0.03);
+    if (swInv.push(pts, { exerciseId: 'wide-pulldown', timestampMs: i * 33 })) invHits += 1;
+  }
+  assertEqual(invHits, 0, '倒立/塌缩躯干不应误报摇晃');
+
+  // 14) DtwFormEvaluator：真机 MediaPipe 手性（LEFT=+x, RIGHT=-x）站姿标准弯举匹配度 ≥80
+  const dtw = new DtwFormEvaluator();
+  const mpFrames: Float32Array[] = [];
+  for (let i = 0; i < 32; i += 1) {
+    const p = Math.sin((Math.PI * i) / 31);
+    const w = blankPose();
+    const ang = ((180 - (162 - p * 117)) * Math.PI) / 180;
+    for (const [isL, s] of [[true, 1], [false, -1]] as const) {
+      w[isL ? LM.LEFT_HIP : LM.RIGHT_HIP] = { x: s * 0.11, y: 0, z: 0, visibility: 1 };
+      w[isL ? LM.LEFT_SHOULDER : LM.RIGHT_SHOULDER] = { x: s * 0.18, y: -0.5, z: 0, visibility: 1 };
+      w[isL ? LM.LEFT_KNEE : LM.RIGHT_KNEE] = { x: s * 0.12, y: 0.42, z: 0, visibility: 1 };
+      w[isL ? LM.LEFT_ANKLE : LM.RIGHT_ANKLE] = { x: s * 0.12, y: 0.84, z: 0, visibility: 1 };
+      const ex = s * 0.2;
+      const ey = -0.22;
+      w[isL ? LM.LEFT_ELBOW : LM.RIGHT_ELBOW] = { x: ex, y: ey, z: -0.02, visibility: 1 };
+      w[isL ? LM.LEFT_WRIST : LM.RIGHT_WRIST] = {
+        x: ex,
+        y: ey + Math.cos(ang) * 0.26,
+        z: -0.02 - Math.sin(ang) * 0.26,
+        visibility: 1,
+      };
+    }
+    mpFrames.push(extractFrameFeature(w, w));
+  }
+  const mpScore = dtw.evaluate('db-curl', resampleSequence(mpFrames))!.similarityScore;
+  assertEqual(mpScore >= 80, true, `真机 MediaPipe 手性标准弯举 DTW 应 ≥80，实际 ${mpScore}`);
+
+  setVideoAspectRatio(16 / 9);
 });
 
 /* ------------------------------------------------------------------ */

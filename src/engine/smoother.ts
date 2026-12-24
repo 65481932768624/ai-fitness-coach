@@ -141,10 +141,13 @@ export class OneEuroLandmarkSmoother {
     const dtMs = Math.max(1, timestampMs - this.prevTsMs);
     const te = dtMs / 1000;
     const is3D = opts?.is3D ?? false;
-    // 3D 单帧超过 0.35m 或 2D 超过 0.18 且可见度偏低时视为遮挡跳变
+    // 3D 单帧超过 0.35m 或 2D 超过 0.18 且可见度偏低时视为遮挡跳变；极大幅度瞬移无论可见度都视为单帧毛刺
     const jumpThreshold = is3D ? 0.35 : 0.18;
+    const hardJumpThreshold = is3D ? 0.48 : 0.26;
+    const scaleFactor = Math.max(1, Math.min(3, te / 0.0333));
 
     const nextSmoothed: Landmark[] = new Array(input.length);
+    const nextRaw: Landmark[] = new Array(input.length);
     const nextD: Array<{ x: number; y: number; z: number }> = new Array(input.length);
 
     for (let i = 0; i < input.length; i += 1) {
@@ -153,18 +156,25 @@ export class OneEuroLandmarkSmoother {
       const prevR = this.prevRaw[i];
       const pd = this.prevD[i];
 
-      const jumpDist = Math.hypot(cur.x - prevR.x, cur.y - prevR.y, (cur.z ?? 0) - (prevR.z ?? 0));
-      const occludedJump = jumpDist > jumpThreshold && cur.visibility < 0.65;
+      // 2D 模式下仅按 (x, y) 算跳变距离，避免 MediaPipe 噪声极大的 2D z 误触发
+      const jumpDist = is3D
+        ? Math.hypot(cur.x - prevR.x, cur.y - prevR.y, (cur.z ?? 0) - (prevR.z ?? 0))
+        : Math.hypot(cur.x - prevR.x, cur.y - prevR.y);
+      const occludedJump =
+        (jumpDist > jumpThreshold * scaleFactor && cur.visibility < 0.55) ||
+        jumpDist > hardJumpThreshold * scaleFactor;
 
       const dx = (cur.x - prev.x) / te;
       const dy = (cur.y - prev.y) / te;
       const dz = (cur.z - prev.z) / te;
 
       const aD = smoothingFactor(te, this.dCutoff);
-      const edx = expSmooth(aD, dx, pd.x);
-      const edy = expSmooth(aD, dy, pd.y);
-      const edz = expSmooth(aD, dz, pd.z);
+      // 发生跳变毛刺时不污染导数估计与 prevRaw 锚点
+      const edx = occludedJump ? pd.x : expSmooth(aD, dx, pd.x);
+      const edy = occludedJump ? pd.y : expSmooth(aD, dy, pd.y);
+      const edz = occludedJump ? pd.z : expSmooth(aD, dz, pd.z);
       nextD[i] = { x: edx, y: edy, z: edz };
+      nextRaw[i] = occludedJump ? { ...prevR } : { ...cur };
 
       const cutoffX = this.minCutoff + this.beta * Math.abs(edx);
       const cutoffY = this.minCutoff + this.beta * Math.abs(edy);
@@ -174,16 +184,22 @@ export class OneEuroLandmarkSmoother {
       const ay = occludedJump ? 0.12 : smoothingFactor(te, cutoffY);
       const az = occludedJump ? 0.12 : smoothingFactor(te, cutoffZ);
 
+      // 可见度跌破门控阈值（<0.5）或发生遮挡瞬移时立即下掉，防止平滑把 0.2 抬成 0.55 绕过 ConfidenceGate
+      const nextVisibility =
+        cur.visibility < 0.5 || occludedJump
+          ? cur.visibility
+          : expSmooth(0.5, cur.visibility, prev.visibility);
+
       nextSmoothed[i] = {
         x: expSmooth(ax, cur.x, prev.x),
         y: expSmooth(ay, cur.y, prev.y),
         z: expSmooth(az, cur.z, prev.z),
-        visibility: expSmooth(0.5, cur.visibility, prev.visibility),
+        visibility: nextVisibility,
       };
     }
 
     this.prevSmoothed = nextSmoothed.map((lm) => ({ ...lm }));
-    this.prevRaw = input.map((lm) => ({ ...lm }));
+    this.prevRaw = nextRaw;
     this.prevD = nextD;
     this.prevTsMs = timestampMs;
     return nextSmoothed;

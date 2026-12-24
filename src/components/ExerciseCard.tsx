@@ -103,8 +103,8 @@ export function ExerciseCard({ exercise, onSelect }: ExerciseCardProps): JSX.Ele
         </div>
 
         {!disabled && (
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-deep text-lime opacity-0 transition-all duration-300 group-hover:opacity-100">
-            <ArrowUpRight size={12} strokeWidth={2.4} />
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-aero-cta text-[#0A1B2E] opacity-90 shadow-soft transition-all duration-200 group-hover:scale-105 group-hover:opacity-100">
+            <ArrowUpRight size={12} strokeWidth={2.6} />
           </span>
         )}
       </div>
