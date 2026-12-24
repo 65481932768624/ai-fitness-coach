@@ -144,9 +144,15 @@ export function usePoseEngine(
       });
 
       const tier = loadModelTier();
-      // 优先使用 SW 永久缓存的本地轻量模型（5.6MB），若超时则自动切换 Brotli 高速镜像，不再请求不存在的 full 模型
-      const candidates =
-        tier === 'full'
+      const isNativeApk =
+        typeof window !== 'undefined' &&
+        Boolean(
+          (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+        );
+      // 原生 APK 强制只加载本地打包模型（零外网等待、零云端请求）；网页端保留镜像兜底
+      const candidates = isNativeApk
+        ? [LOCAL_MODEL_PATH]
+        : tier === 'full'
           ? [CDN_FULL_MODEL_PATH, LOCAL_MODEL_PATH, MIRROR_MODEL_PATH]
           : [LOCAL_MODEL_PATH, MIRROR_MODEL_PATH];
 

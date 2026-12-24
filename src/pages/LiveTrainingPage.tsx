@@ -318,25 +318,41 @@ export function LiveTrainingPage(): JSX.Element {
   }, [Boolean(config)]);
 
   // 切后台时自动暂停训练、停播提示音并释放摄像头；回前台保持暂停等待用户继续
+  const engineIsRunningRef = useRef<boolean>(engine.isRunning);
+  const enginePauseRef = useRef(engine.pause);
+  const cameraStopRef = useRef(camera.stop);
+  const resumeAfterCameraRef = useRef<boolean>(false);
+  engineIsRunningRef.current = engine.isRunning;
+  enginePauseRef.current = engine.pause;
+  cameraStopRef.current = camera.stop;
+
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        if (engine.isRunning) {
-          engine.pause();
+        resumeAfterCameraRef.current = false;
+        if (engineIsRunningRef.current) {
+          enginePauseRef.current();
         }
         try {
           window.speechSynthesis?.cancel?.();
         } catch {
           // 忽略
         }
-        camera.stop();
+        cameraStopRef.current();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [engine, camera]);
+  }, []);
 
-  // 摄像头就绪后自动启动引擎（失败允许手动重试）
+  // 摄像头重连失败时取消自动恢复意图
+  useEffect(() => {
+    if (camera.error) {
+      resumeAfterCameraRef.current = false;
+    }
+  }, [camera.error]);
+
+  // 摄像头就绪后自动启动引擎（首次）或恢复暂停中的训练（切后台返回点继续时只需点一次）
   const startedRef = useRef<boolean>(false);
   const startPoseEngine = useCallback(
     async (exerciseConfig: ExerciseConfig): Promise<void> => {
@@ -351,30 +367,42 @@ export function LiveTrainingPage(): JSX.Element {
   );
 
   useEffect(() => {
-    if (!config || !camera.ready || startedRef.current) {
+    if (!config || !camera.ready) {
       return;
     }
-    startedRef.current = true;
-    void startPoseEngine(config);
-  }, [config, camera.ready, startPoseEngine]);
+    if (!startedRef.current) {
+      startedRef.current = true;
+      void startPoseEngine(config);
+    } else if (resumeAfterCameraRef.current) {
+      resumeAfterCameraRef.current = false;
+      if (engine.isReady && !engine.isRunning) {
+        engine.resume();
+      } else if (!engine.isReady && !engineStarting) {
+        void startPoseEngine(config);
+      }
+    }
+  }, [config, camera.ready, engine, engineStarting, startPoseEngine]);
 
   const handleRetryModel = useCallback((): void => {
     if (!config) return;
-    startedRef.current = true;
+    resumeAfterCameraRef.current = true;
     if (!camera.ready) {
       void (camera.deviceId ? camera.selectDevice(camera.deviceId) : camera.start());
-      startedRef.current = false;
       return;
     }
+    resumeAfterCameraRef.current = false;
+    startedRef.current = true;
     void startPoseEngine(config);
   }, [config, camera, startPoseEngine]);
 
   const handleToggleRun = useCallback((): void => {
     engine.engineRef.current?.unlockAudio();
     if (engine.isRunning) {
+      resumeAfterCameraRef.current = false;
       engine.pause();
     } else {
       if (!camera.ready) {
+        resumeAfterCameraRef.current = true;
         void (camera.deviceId ? camera.selectDevice(camera.deviceId) : camera.start());
         return;
       }
@@ -441,6 +469,7 @@ export function LiveTrainingPage(): JSX.Element {
   }, [engine, camera, navigate, config]);
 
   const handleDiscardAndExit = useCallback((): void => {
+    resumeAfterCameraRef.current = false;
     setExitConfirmOpen(false);
     try {
       engine.engineRef.current?.destroy();

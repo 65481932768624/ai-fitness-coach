@@ -797,7 +797,12 @@ export class PoseEngine {
           }),
         )[0];
         if (urgent) {
-          this.speakAndStick(urgent.message, now, urgent.ruleId);
+          const isPostureCue = urgent.ruleId === 'sway' || urgent.ruleId === 'shrug';
+          const lastSpoken = this.cueLastSpokenAtMs.get(urgent.ruleId) ?? -Infinity;
+          if (isPostureCue || now - lastSpoken >= 3000) {
+            this.cueLastSpokenAtMs.set(urgent.ruleId, now);
+            this.speakAndStick(urgent.message, now, urgent.ruleId);
+          }
         }
       }
       if (calRes.done) {

@@ -174,6 +174,20 @@ export class FeedbackManager {
       utterance.volume = this.volume;
       utterance.rate = this.rate;
       const zhVoice = pickChineseVoice();
+      const isNativeApk = Boolean(
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.(),
+      );
+      // 原生 APK 若系统未标记本地离线中文 TTS 声音，绝不放行未指定 voice 的云端 TTS；保留即时提示音与文字
+      if (isNativeApk && !zhVoice) {
+        if (!mobileFallbackPlayed) {
+          this.cuePlayer.playTone(toneKind, this.volume);
+        }
+        this.lastSpokenAt.set(text, timestampMs);
+        this.lastText = text;
+        this.lastKind = kind;
+        this.pruneMap(timestampMs);
+        return true;
+      }
       if (zhVoice) {
         utterance.voice = zhVoice;
       }

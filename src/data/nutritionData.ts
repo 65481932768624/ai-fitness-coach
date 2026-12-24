@@ -1543,7 +1543,8 @@ function scaleMealSetToTargets(
           if (ing.role !== role) continue;
           const step = ing.stepG ?? (role === 'fat' ? 5 : 10);
           const curG = draftGrams[mi][ii];
-          const maxCap = ing.maxG ?? Math.round(ing.grams * (role === 'fat' ? 1.5 : 2.2));
+          const maxCap =
+            ing.maxG ?? Math.round(ing.grams * (role === 'fat' ? 1.5 : role === 'protein' ? 1.6 : 2.2));
           const minCap = ing.minG ?? Math.round(ing.grams * 0.45);
           const nextG = Math.max(minCap, Math.min(maxCap, Math.round((curG + (diff > 0 ? step : -step)) / step) * step));
           if (nextG !== curG) {

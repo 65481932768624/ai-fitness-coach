@@ -43,6 +43,7 @@ export class PoseDetector {
   private initialized = false;
   private activeModelPath = '';
   private initSeq = 0;
+  private lastDetectErrorLogMs = -Infinity;
 
   /**
    * 初始化检测器（加载 WASM + 模型，保持原生 GPU delegate 确保手机端 30fps 流畅度）。
@@ -83,10 +84,13 @@ export class PoseDetector {
             minTrackingConfidence: 0.4,
             outputSegmentationMasks: false,
           });
-          // 若超时或已 close 后才 resolve，立即释放迟到的 WebGL/WASM 实例防泄漏
+          let timedOut = false;
+          let handledLate = false;
+          // 仅在超时或被 close() 取消后才释放迟到的 WebGL/WASM 实例，绝不能在正常赋值前误关
           pending.then(
             (late) => {
-              if (mySeq !== this.initSeq || this.landmarker !== late) {
+              if ((timedOut || mySeq !== this.initSeq) && !handledLate) {
+                handledLate = true;
                 try {
                   late.close();
                 } catch {
@@ -96,16 +100,25 @@ export class PoseDetector {
             },
             () => undefined,
           );
-          const created = await withTimeout(
-            pending,
-            12000,
-            `PoseLandmarker(${root},${delegate})`,
-          );
+          let created: PoseLandmarker;
+          try {
+            created = await withTimeout(
+              pending,
+              12000,
+              `PoseLandmarker(${root},${delegate})`,
+            );
+          } catch (timeoutOrInitErr) {
+            timedOut = true;
+            throw timeoutOrInitErr;
+          }
           if (mySeq !== this.initSeq) {
-            try {
-              created.close();
-            } catch {
-              // 忽略
+            if (!handledLate) {
+              handledLate = true;
+              try {
+                created.close();
+              } catch {
+                // 忽略
+              }
             }
             return;
           }
@@ -185,7 +198,10 @@ export class PoseDetector {
         detected: landmarks.length >= 33,
       };
     } catch (error) {
-      console.warn('[PoseDetector] 推理失败，跳过本帧', error);
+      if (timestampMs - this.lastDetectErrorLogMs >= 2000) {
+        this.lastDetectErrorLogMs = timestampMs;
+        console.warn('[PoseDetector] 推理失败，跳过本帧', error);
+      }
       return createEmptyPoseResult(timestampMs);
     }
   }
